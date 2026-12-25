@@ -72,7 +72,7 @@ Right-clicking a row selects it and opens the menu, which always fits inside the
 | --- | --- |
 | Download to Desktop | Copies the file or folder to the desktop. The arrow offers "Choose folder". Free space is checked first. |
 | Open with VS Code | Opens the file or folder. Shown only when VS Code is installed. A file that is not on this PC downloads as it opens, and saving it starts an upload. |
-| Policy | The three choices, with a tick on the current one. |
+| Policy | The choices below, with a tick on the current one. |
 | Rename (F2) | Refuses a name already used in that folder. |
 | Delete (Del) | Always asks first. |
 
@@ -87,6 +87,10 @@ says they lose the file too. When SKDrive can't tell whether a folder is shared,
 | Keep on System Always | Always on system | Stays on this PC and opens without the internet |
 | Keep for 30 days on system | Keep for 30 days | Stays on this PC for 30 days, then becomes Cloud only |
 | Cloud Only | Cloud only | Not kept on this PC, and downloads when opened |
+| Automatic | None | SKDrive decides. This is how everything starts, until someone chooses |
+
+The mockups leave Automatic out. The maintainer decided on 25 December 2026 to keep it
+alongside Keep for 30 days. Choosing it in the menu undoes an earlier choice.
 
 - A badge changes when the choice has been saved, not when it is clicked.
 - Choosing Cloud Only shows how long downloading again would take, before it is applied.
@@ -103,20 +107,15 @@ says they lose the file too. When SKDrive can't tell whether a folder is shared,
 
 ## Open decisions
 
-1. **Does "Keep for 30 days" replace "Automatic"?** The approved choices are Keep on this PC,
-   Automatic and Cloud only. The mockups drop Automatic. Recommended: keep Automatic as the
-   unmarked state of anything nobody has chosen for, and offer the three mockup choices in the
-   menu, plus a way back to Automatic. Otherwise every untouched file needs a choice it was
-   never given.
-2. **When do the 30 days start?** Recommended: when the file was last opened, so a file in
+1. **When do the 30 days start?** Recommended: when the file was last opened, so a file in
    use does not disappear. Either way, rclone's buffer can't provide this. It clears uploaded
    files when it needs the space, so kept files need a place of their own.
-3. **How much comes first?** The mockups are a file explorer, which is step 4 of the
+2. **How much comes first?** The mockups are a file explorer, which is step 4 of the
    [roadmap](../../roadmaps/roadmap.md). Recommended order:
    1. The layout, browsing without changes, the upload column and Transfers.
    2. The Policy menu, once Keep choices is designed.
    3. Download, Open with VS Code, Rename and Delete.
-4. **Is OneDrive included?** The mockups list it, but the roadmap covers Google Drive only.
+3. **Is OneDrive included?** The mockups list it, but the roadmap covers Google Drive only.
    Recommended: leave it out for now. The upload states were checked only for Google Drive.
 
 ## Not included
