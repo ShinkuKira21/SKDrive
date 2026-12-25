@@ -1,0 +1,102 @@
+# How the window gets upload states
+
+**Status:** Proposed. Nothing here has been built or tested.
+
+The background program is the only one that opens the engine's saved state. The window shows what
+that program sees, and never works out a state from the buffer itself. This design covers how the
+two talk, and what the window shows when they can't. It also settles what to show for a file that
+has no upload record.
+
+## The link
+
+- The background program listens on a private Unix socket, `$XDG_RUNTIME_DIR/skdrive/status.sock`.
+  Only the signed-in user can open its folder. It is not on the network.
+- It only talks, and never listens to requests. The window connects and reads. So nothing the window does, or
+  gets wrong, can change what has been announced.
+- Each message is one line of JSON.
+- Closing the window only closes its connection. The background program carries on and still
+  shows the notifications.
+
+| Message | When | Holds |
+| --- | --- | --- |
+| Hello | On connecting | The version of the link |
+| Drives | On connecting, and when they change | Each drive's name and folder, whether it is connected, and any mount service that couldn't be understood |
+| Files | On connecting, and when they change | Everything in one drive's buffer: path, size and state |
+| Progress | While something is uploading | Percentage, speed, time left and failed tries, for each file that has them |
+| Finished | On connecting, and when one finishes | The last 200 files, and whether each is on Google or not confirmed |
+| Checked | After every scan, about every 3 seconds | Which drives were read, and which couldn't be |
+
+A drive's files are always sent whole, never as a list of changes, so the window can't drift out of
+step. A list of 5,000 files is about 500 KB, and is sent only when something in it changed.
+
+## Rules
+
+| # | Rule | Why |
+| --- | --- | --- |
+| 1 | With no "Checked" for 10 seconds, or no connection, every state becomes Unknown | An old "On Google" could be wrong by now |
+| 2 | A drive that couldn't be read is Unknown, and the others carry on | One bad drive must not hide the rest |
+| 3 | If the versions of the link differ, every state is Unknown, and the window says to restart SKDrive | After an update, one half can still be the old one |
+| 4 | A window that reads too slowly is disconnected. It connects again and gets everything afresh | A stuck window must not hold up the scans or the notifications |
+| 5 | If the background program isn't running, the window says so and offers to start it. It doesn't start it unasked | Someone may have turned it off |
+| 6 | The window sends no notifications | There would be two |
+
+Browsing doesn't need the link. Without it, folders still open, and only the upload states are
+missing.
+
+## Files with no upload record
+
+rclone keeps a record only while a file is in its buffer, and clears uploaded files after a while.
+So most files in a real drive have no record, and the present wording would call nearly all of them
+Unknown. A warning on every row hides the few that matter.
+
+Proposed: when the drive lists a file and the buffer has no record of it, the upload column says
+**Nothing waiting**, in the quiet style. The details panel says:
+
+> No upload is waiting for this file. SKDrive has no record of it uploading, so check it on Google before deleting
+> an original.
+
+It is never called On Google, because of [file safety](../../philosophies/philosophy-file-safety.md)
+rule 1. Unknown is kept for a record that can't be read, a drive that can't be checked, and OneDrive.
+
+A file that has just been copied in can be listed before the next scan sees its record. So Nothing
+waiting is shown only after two "Checked" messages have arrived since the folder was listed. Until
+then the column says Checking.
+
+## Worked examples
+
+| What happens | Shown |
+| --- | --- |
+| Record says waiting, with progress at 40% | Uploading, 40% |
+| Record says waiting, no progress | Waiting |
+| Record says on Google | On Google |
+| Listed, no record, one "Checked" since | Checking |
+| Listed, no record, two "Checked" since | Nothing waiting |
+| Background program killed while a row says On Google | Unknown, within 10 seconds |
+| Background program starts again | The states come back without reopening the window |
+| Window closed part-way through an upload | The notification still appears once |
+
+## Rejected
+
+- **The window reads the buffer itself.** Two programs would decide what is safe, and could disagree.
+- **D-Bus.** It would work, but it is meant for short messages, not a 500 KB list. It would be no more
+  private: programs you run yourself can read either one.
+- **The background program writes a file for the window to read.** An old file looks the same as a
+  current one, and it would be rewritten every few seconds during an upload.
+
+## How it will be checked
+
+- A unit test for each rule and each worked example.
+- A sandbox test with a real rclone and local folders: a file copied in while its folder is open never
+  says Nothing waiting before Waiting. The background program is killed and started again during
+  an upload.
+- A window that stops reading: the scans stay on time.
+- The socket is private, checked from its permissions.
+
+## Must hold
+
+The [file safety rules](../../philosophies/philosophy-file-safety.md), above all rule 1.
+
+---
+
+*Last updated: 25 December 2026. Author(s): ShinkuKira21.*
+*This document is a design.*
