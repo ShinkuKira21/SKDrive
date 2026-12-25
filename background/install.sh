@@ -1,0 +1,27 @@
+#!/bin/sh
+# Builds SKDrive's background program and starts it now and at every sign-in, for this user only.
+# `install.sh --remove` undoes it. The record of earlier uploads is kept.
+set -eu
+unit=skdrive-background.service
+bin="$HOME/.local/bin/skdrive-background"
+units="$HOME/.config/systemd/user"
+
+if [ "${1:-}" = --remove ]; then
+    systemctl --user disable --now "$unit"
+    rm -f "$bin" "$units/$unit"
+    systemctl --user daemon-reload
+    echo "Removed."
+    exit
+fi
+
+cd "$(dirname "$0")"
+cargo build --release --locked --target-dir ../target
+mkdir -p "$(dirname "$bin")" "$units"
+# Replaced in one step, so an update works while the old one is running.
+install -m 755 ../target/release/skdrive-background "$bin.new"
+mv "$bin.new" "$bin"
+install -m 644 "$unit" "$units/$unit"
+systemctl --user daemon-reload
+systemctl --user enable "$unit"
+systemctl --user restart "$unit"
+echo "SKDrive is running. It will start by itself when you sign in."
