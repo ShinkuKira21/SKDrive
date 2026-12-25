@@ -4,14 +4,14 @@
 
 A small background program, with no window, that starts when you sign in. It watches the
 Google Drive mounts and shows one notification while files upload, then another when they are
-on Google. A tray icon lists what it is doing. It works however the files got there: the file explorer, `cp`, or another app.
+on Google. It works however the files got there: the file explorer, `cp`, or another app.
 
 ## What it shows
 
 | When | Notification |
 | --- | --- |
 | Uploading, nothing finished yet | **Uploading to Google Drive**: "1 file, 5 GB" |
-| Uploading, some finished | **Uploading to Google Drive**: "▓▓▓▓▓░░░░░ 20 of 34 files", then "30 MB of 100 MB" |
+| Uploading, some finished | **Uploading to Google Drive**: "▓▓▓▓▓░░░░░ 20/34 files \| 30 MB/100 MB" |
 | All on Google | **Uploaded to Google Drive**: "34 files are on Google. The originals are safe to delete." |
 | Some not confirmed | **Uploads finished, 1 not confirmed**: "33 files are on Google. 1 was renamed, deleted or can't be confirmed, so keep its original." |
 | Drive disconnects, or its records can't be read, for 30 seconds during a batch | **Can't check uploads**: "Keep the originals until SKDrive can check again." |
@@ -23,6 +23,7 @@ on Google. A tray icon lists what it is doing. It works however the files got th
   document doesn't flash it. The finished one always appears.
 - Dismissing the progress notification hides it for the rest of that batch. The finished one
   still appears.
+- Progress fits on one line, because GNOME hides the rest until the notification is expanded.
 - The bar is drawn with text and counts files. It never looks full before the batch is finished.
 - A file edited again before the batch ends goes back to waiting.
 - A file whose record stays unreadable for a minute counts as not confirmed, so one bad record
@@ -58,20 +59,8 @@ An extension of SKDrive's own could draw a pinned card with a real progress bar.
 because it would need checking against every GNOME release. A drawn bar belongs in the window's
 Transfers list.
 
-## Tray icon
-
-The icon shows while the program runs. Clicking it opens a menu:
-
-- one line saying what is happening, such as "Uploading: 20 of 34 files"
-- up to 10 files that are not on Google yet, then "and 14 more"
-- "Recently finished": the last 10, each marked On Google or Not confirmed
-- a drive that is disconnected, or a mount service that can't be understood
-- "Quit SKDrive", which warns in the menu that uploads carry on without notifications
-
-It uses the StatusNotifierItem standard. GNOME shows those only with the AppIndicator extension.
-GNOME's own Status Icons extension draws only the older X11 kind, which Steam uses. Without the
-right extension there is no icon, and the notifications still work. If the extension is turned on
-later, the icon appears then.
+A tray icon is left out too. The kind that works with GNOME's own Status Icons extension needs X11,
+and the newer kind needs another extension.
 
 ## How it runs
 
@@ -86,6 +75,7 @@ later, the icon appears then.
 - The batch is saved, so after a restart it carries on instead of starting again. It is forgotten
   only once GNOME has accepted the finished notification. If the program is killed at exactly that
   moment, the notification can appear twice, which is better than not at all.
+  Killed just as progress first appears, it can leave an old progress notification to dismiss.
 - It only reads. It never changes the mounts or the files.
 
 ## How it will be checked
