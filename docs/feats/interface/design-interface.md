@@ -4,6 +4,10 @@
 for their approval. The mockups used sample data, so nothing here has been tried against a real
 drive.
 
+A clickable [prototype](prototype/index.html) shows it with sample data. It needs the internet to
+load Tailwind CSS. It changes no real files, and where it differs from this document, this
+document is right.
+
 This design covers the window: its layout, browsing, the right-click menu and how a storage
 choice is made. What the choices do to files belongs to [Keep choices](../keep-choices/design-keep-choices.md),
 and what the upload states mean belongs to [Upload status](../upload-status/design-upload-status.md).
