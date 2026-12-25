@@ -1,8 +1,8 @@
 # Interface
 
-**Status:** Proposed. It comes from the maintainer's mockups of 25 December 2026. The
-[open decisions](#open-decisions) need answers before it can be approved. The mockups used
-sample data, so nothing here has been tried against a real drive.
+**Status:** Proposed. It comes from the maintainer's mockups of 25 December 2026, and is waiting
+for their approval. The mockups used sample data, so nothing here has been tried against a real
+drive.
 
 This design covers the window: its layout, browsing, the right-click menu and how a storage
 choice is made. What the choices do to files belongs to [Keep choices](../keep-choices/design-keep-choices.md),
@@ -60,7 +60,7 @@ sidebar shrinks to icons.
 The mockups have no upload state in the file list. This design adds it, because it is why
 SKDrive exists: without it, a file still waiting on this PC looks the same as one on Google.
 
-- It shows Waiting, Uploading, On Google or Unknown, exactly as
+- For Google Drive, it shows Waiting, Uploading, On Google or Unknown, exactly as
   [Upload status](../upload-status/design-upload-status.md) defines them.
 - A folder shows the least safe state of anything known inside it.
 - The policy badge never stands in for the upload state. "Always on system" says where a file
@@ -83,8 +83,8 @@ Changes made in the file explorer skip SKDrive's own questions, such as the one 
 It can also say a copy is done before Google has the file, so the upload column stays the place
 to check. Whether browsing there downloads files to make thumbnails has not been checked.
 
-The Delete question names the item, says that it is removed from Google and not only from this
-PC, and warns when the item has not finished uploading. If other people can see the folder, it
+The Delete question names the item, says that it is removed from the cloud and not only from
+this PC, and warns when the item has not finished uploading. If other people can see the folder, it
 says they lose the file too. When SKDrive can't tell whether a folder is shared, it says so.
 
 ## Policy choices
@@ -118,15 +118,27 @@ alongside Keep for 30 days. Choosing it in the menu undoes an earlier choice.
   menu, and Escape to close. A dialog keeps the focus until it is closed.
 - State is always written in words, never shown by colour alone.
 
-## Open decisions
+## First version
 
-1. **How much comes first?** The mockups are a file explorer, which is step 4 of the
-   [roadmap](../../roadmaps/roadmap.md). Recommended order:
-   1. The layout, browsing without changes, the upload column and Transfers.
-   2. The Policy menu, once Keep choices is designed.
-   3. Open with Files, Open with VS Code, Download, Rename and Delete.
-2. **Is OneDrive included?** The mockups list it, but the roadmap covers Google Drive only.
-   Recommended: leave it out for now. The upload states were checked only for Google Drive.
+The maintainer decided on 25 December 2026 that everything in this design goes into the first
+version, OneDrive included. The queue is not part of it.
+
+The parts still depend on each other, so they are built in this order and released together:
+
+1. The upload-status engine, which everything else relies on.
+2. The layout, browsing, the upload column and Transfers.
+3. Open with Files, Open with VS Code, Download, Rename and Delete.
+4. The Policy menu, once [Keep choices](../keep-choices/design-keep-choices.md) is designed and
+   approved. It is the largest part still undesigned.
+
+### OneDrive
+
+- It appears in the sidebar once it is mounted, like any other drive. SKDrive does not set up
+  the sign-in in this version.
+- Its files show Unknown in the upload column until reading their state has been checked against
+  real OneDrive uploads. The records were checked only for Google Drive.
+- Until then, Keep for 30 days and Cloud Only are not offered for it, because SKDrive can't tell
+  whether a file is safe to clear from this PC.
 
 ## Not included
 
