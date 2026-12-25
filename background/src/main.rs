@@ -10,7 +10,9 @@ use notify::{Desktop, Event, Shown};
 use serde::{Deserialize, Serialize};
 use skdrive_engine::{
     engine::Engine,
+    link::{socket_in, Server},
     mounts::{discover, is_connected, Folders, Found},
+    progress,
 };
 use std::{
     collections::HashMap,
@@ -103,22 +105,40 @@ struct App {
     /// Mounts that can't be checked.
     trouble: HashMap<String, Trouble>,
     last_text: Option<Text>,
+    /// Tells SKDrive's window what was seen. Notifications don't depend on it.
+    link: Option<Server>,
     log: Log,
 }
 
 impl App {
     fn look(&mut self) {
         let at = now();
+        let mut seen = vec![];
         for m in &self.found.mounts {
             let polled = self.engine.poll(m);
             if let Some(u) = self.log.note(&format!("can't check {}", m.id), polled) {
                 self.unsaved |= self.saved.batch.update(&m.id, &u.files, &u.finished, Instant::now(), at);
                 if is_connected(&m.path) {
                     self.trouble.remove(&m.id);
+                    let live = m.socket.as_deref().map(|s| progress::of(&u.files, s)).unwrap_or_default();
+                    seen.push((m.id.as_str(), Some((u.files, live))));
                     continue;
                 }
             }
+            seen.push((m.id.as_str(), None));
             self.trouble.entry(m.id.clone()).or_insert(Trouble { since: Instant::now(), told: false });
+        }
+        if let Some(link) = &self.link {
+            let look = seen.iter().map(|(id, s)| (*id, s.as_ref().map(|(files, live)| (files, live.clone()))));
+            link.show(look.collect(), self.engine.history());
+        }
+    }
+
+    /// Only while holding the lock, because it replaces a socket left by an earlier run.
+    fn open_link(&mut self, folders: &Folders) {
+        if self.link.is_none() && !folders.runtime.is_empty() {
+            let opened = Server::open(&socket_in(Path::new(&folders.runtime)));
+            self.link = self.log.note("can't tell the window about uploads", opened);
         }
     }
 
@@ -235,14 +255,17 @@ fn run() -> Result<(), Box<dyn Error>> {
         found: Found::default(),
         trouble: HashMap::new(),
         last_text: None,
+        link: None,
         log: Log::default(),
     };
+    app.open_link(&folders);
     app.look_for_mounts(&folders);
     let mut looked = Instant::now();
 
     loop {
         if looked.elapsed() >= LOOK_FOR_MOUNTS {
             app.look_for_mounts(&folders);
+            app.open_link(&folders);
             looked = Instant::now();
         }
         app.look();

@@ -1,14 +1,19 @@
 //! Runs the program against a real rclone mount of a local folder, on a message bus of its own with
 //! a stand-in desktop. Nothing goes to the internet or appears on the real desktop.
 //! Needs rclone, FUSE and dbus-daemon: `cargo test -p skdrive-background --test desktop -- --ignored`
+use skdrive_engine::{
+    buffer::State,
+    link::{follow, socket_in, Lost, Message},
+};
 use std::{
     collections::HashMap,
     fs,
     io::{BufRead, BufReader},
+    os::unix::{fs::PermissionsExt, net::UnixStream},
     path::PathBuf,
     process::{Child, Command, Stdio},
     sync::{Arc, Mutex},
-    thread::sleep,
+    thread::{self, sleep},
     time::{Duration, Instant},
 };
 use zbus::{
@@ -148,6 +153,8 @@ impl World {
         let mut c = Command::new(env!("CARGO_BIN_EXE_skdrive-background"));
         c.env("HOME", self.dir.path())
             .env("XDG_STATE_HOME", self.dir.path().join("state"))
+            // Never the real one: the program replaces the socket it finds there.
+            .env("XDG_RUNTIME_DIR", self.dir.path().join("run"))
             .env("DBUS_SESSION_BUS_ADDRESS", &self.address);
         c
     }
@@ -279,4 +286,67 @@ fn a_lost_drive_is_reported_once() {
     w.wait_for("Can't check uploads", 45);
     sleep(Duration::from_secs(7));
     assert_eq!((w.count("Can't check uploads"), w.count(DONE)), (1, 0));
+}
+
+type Told = Arc<Mutex<Vec<(Instant, Result<Message, Lost>)>>>;
+
+/// A stand-in for SKDrive's window, which connects again whenever the link is lost.
+fn window(w: &World) -> Told {
+    let (at, told) = (socket_in(&w.dir.path().join("run")), Told::default());
+    let to = told.clone();
+    thread::spawn(move || loop {
+        let lost = follow(&at, || true, |m| to.lock().unwrap().push((Instant::now(), Ok(m))));
+        to.lock().unwrap().push((Instant::now(), Err(lost)));
+        sleep(Duration::from_millis(200));
+    });
+    told
+}
+
+/// How many of the test's files the latest list from the drive has in this state.
+fn in_state(told: &Told, state: State) -> usize {
+    let told = told.lock().unwrap();
+    let last = told.iter().rev().find_map(|(_, m)| match m {
+        Ok(Message::Files { files, .. }) => Some(files.values().filter(|f| f.state == state).count()),
+        _ => None,
+    });
+    last.unwrap_or(0)
+}
+
+#[test]
+#[ignore = "needs rclone, FUSE and dbus-daemon"]
+fn the_window_is_told_through_a_kill_and_beside_a_stuck_window() {
+    const FILES: usize = 1200;
+    let mut w = World::new("20s");
+    w.start();
+    let told = window(&w);
+    // Long names, so that one list is more than a socket holds and a stuck window really blocks.
+    for i in 0..FILES {
+        fs::write(w.file(&format!("{i}-{}", "n".repeat(200))), b"x").unwrap();
+    }
+    until("every file waiting", 15, || (in_state(&told, State::Waiting) == FILES).then_some(()));
+    let socket = socket_in(&w.dir.path().join("run"));
+    let mode = |p: &std::path::Path| fs::metadata(p).unwrap().permissions().mode() & 0o777;
+    assert_eq!((mode(socket.parent().unwrap()), mode(&socket)), (0o700, 0o600));
+
+    // Killed during the upload: the window knows, and the states come back by themselves.
+    w.app = None;
+    until("the window to notice", 2, || told.lock().unwrap().iter().any(|(_, m)| m == &Err(Lost::Silent)).then_some(()));
+    told.lock().unwrap().clear();
+    w.start();
+    let _stuck = until("the link", 5, || UnixStream::connect(&socket).ok());
+    let begun = Instant::now();
+    until("the states again", 8, || (in_state(&told, State::Waiting) + in_state(&told, State::OnGoogle) == FILES).then_some(()));
+
+    w.wait_for(DONE, 60);
+    until("the window to hear the end", 5, || (in_state(&told, State::OnGoogle) == FILES).then_some(()));
+    until("long enough to be stuck", 20, || (begun.elapsed() > Duration::from_secs(15)).then_some(()));
+    assert_eq!(w.count(DONE), 1);
+
+    // The stuck window held nothing up.
+    let told = told.lock().unwrap();
+    let scans: Vec<_> = told.iter().filter(|(_, m)| matches!(m, Ok(Message::Checked { .. }))).map(|(t, _)| *t).collect();
+    let slowest = scans.windows(2).map(|s| s[1] - s[0]).max().unwrap();
+    assert!(scans.len() >= 4 && slowest < Duration::from_millis(4500), "{} scans, slowest {slowest:?}", scans.len());
+    let up: Vec<_> = told.iter().skip_while(|(_, m)| m.is_err()).filter(|(_, m)| m.is_err()).collect();
+    assert!(up.is_empty(), "{up:?}");
 }

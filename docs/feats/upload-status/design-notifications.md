@@ -67,8 +67,9 @@ and the newer kind needs another extension.
 - A systemd user service, started with the desktop session and restarted if it crashes. It can
   be turned off. `background/install.sh` sets it up for one user, and `--remove` undoes it.
 - It is the only program that opens the engine's saved state. Two would overwrite each other's
-  record of what has been announced. The window will ask this program instead of opening the
-  engine itself, so closing the window loses nothing. A second copy refuses to start.
+  record of what has been announced. The window is told what this program sees, over a
+  private socket (see [the window link](design-window-link.md)), so closing the window loses
+  nothing. If the socket can't be opened, the notifications carry on without it. A second copy refuses to start.
 - It scans every 3 seconds. rclone waits 5 seconds by default before uploading a closed file,
   so a small file is always seen waiting first. If a mount sets a shorter wait, small uploads
   can be missed.
