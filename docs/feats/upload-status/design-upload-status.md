@@ -1,7 +1,7 @@
 # Upload status
 
-**Status:** Proposed. Reading a file's state comes from checked records. Live progress has
-not been checked.
+**Status:** Proposed. Reading a file's state comes from checked records. Live progress
+has been checked with one real upload.
 
 ## What it shows
 
@@ -33,16 +33,14 @@ prove an upload.
 The exact rules, and what can mislead a reader, are in the
 [engine design](design-engine.md).
 
-## Live progress (not checked)
+<a id="live-progress-not-checked"></a>
 
-Percentage, speed and time left need rclone's remote control. The plan is to read
-`vfs/queue` and `core/stats` over a private Unix socket (`--rc --rc-addr unix://...`) that
-only the signed-in user can open. The options, replies and access rules still have to be
-checked against rclone 1.76.1.
+## Live progress
 
-Turning remote control on restarts the mount, and that sends an upload in progress back to
-the start. Without the socket, SKDrive still shows waiting and on Google, and leaves the
-progress out.
+Percentage, speed and time left come from rclone's remote control, over a private Unix socket
+that only the signed-in user can open. Without the socket, SKDrive still shows waiting and on
+Google, and leaves the progress out. How it works is in the
+[live progress design](design-live-progress.md).
 
 ## Must hold
 
