@@ -1,0 +1,11 @@
+# Upload status
+
+| Document | What it covers | Status |
+| --- | --- | --- |
+| [design-upload-status.md](design-upload-status.md) | What people see, and what each state means | Proposed |
+| [design-engine.md](design-engine.md) | The Rust library that works the states out | Proposed |
+
+---
+
+*Last updated: 25 December 2026. Author(s): ShinkuKira21.*
+*This document is a record.*
