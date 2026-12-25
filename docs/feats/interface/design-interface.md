@@ -74,9 +74,14 @@ Right-clicking a row selects it and opens the menu, which always fits inside the
 | --- | --- |
 | Download to Desktop | Copies the file or folder to the desktop. The arrow offers "Choose folder". Free space is checked first. |
 | Open with VS Code | Opens the file or folder. Shown only when VS Code is installed. A file that is not on this PC downloads as it opens, and saving it starts an upload. |
+| Open with Files | Opens a folder in the system's file explorer, or opens the folder a file is in with that file selected. The menu shows the name of the default file explorer, such as Files (Nautilus) on GNOME, or "File Explorer" when the name can't be read. Not available while the drive is disconnected. |
 | Policy | The choices below, with a tick on the current one. |
 | Rename (F2) | Refuses a name already used in that folder. |
 | Delete (Del) | Always asks first. |
+
+Changes made in the file explorer skip SKDrive's own questions, such as the one before Delete.
+It can also say a copy is done before Google has the file, so the upload column stays the place
+to check. Whether browsing there downloads files to make thumbnails has not been checked.
 
 The Delete question names the item, says that it is removed from Google and not only from this
 PC, and warns when the item has not finished uploading. If other people can see the folder, it
@@ -116,7 +121,7 @@ alongside Keep for 30 days. Choosing it in the menu undoes an earlier choice.
    [roadmap](../../roadmaps/roadmap.md). Recommended order:
    1. The layout, browsing without changes, the upload column and Transfers.
    2. The Policy menu, once Keep choices is designed.
-   3. Download, Open with VS Code, Rename and Delete.
+   3. Open with Files, Open with VS Code, Download, Rename and Delete.
 3. **Is OneDrive included?** The mockups list it, but the roadmap covers Google Drive only.
    Recommended: leave it out for now. The upload states were checked only for Google Drive.
 
