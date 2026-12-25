@@ -13,6 +13,8 @@ pub struct Mount {
     pub path: PathBuf,
     /// Folder holding the buffer records for this mount's files.
     pub meta_root: PathBuf,
+    /// Where rclone answers questions about progress, if that is turned on for this mount.
+    pub socket: Option<PathBuf>,
 }
 
 /// A service that looks like a Google mount but can't be understood. Tell the user about it.
@@ -116,6 +118,8 @@ pub fn parse_unit(id: &str, unit: &str, folders: &Folders) -> Result<Mount, Stri
         label: path.file_name().map_or_else(|| id.into(), |n| n.to_string_lossy().into_owned()),
         meta_root: Path::new(cache).join("vfsMeta").join(name).join(sub.trim_matches('/')),
         path,
+        socket: (!folders.runtime.is_empty())
+            .then(|| Path::new(&folders.runtime).join(format!("gdrive-{id}")).join("rclone.sock")),
     })
 }
 
@@ -224,6 +228,7 @@ mod tests {
         assert_eq!((m.id.as_str(), m.label.as_str()), ("x", "Work"));
         assert_eq!(m.path, Path::new("/mnt/cloud/Work"));
         assert_eq!(m.meta_root, Path::new("/c/work/vfsMeta/gdrive/Work"));
+        assert_eq!(m.socket.unwrap(), Path::new("/run/user/1/gdrive-x/rclone.sock"));
     }
 
     #[test]
@@ -268,6 +273,9 @@ mod tests {
         for n in ["gdrive-b.service", "gdrive-a.service", "gdrive-changed.service", "other.service"] {
             fs::write(d.path().join(n), good).unwrap();
         }
+        // Turning progress on doesn't change the command, so the mount is still understood.
+        fs::create_dir(d.path().join("gdrive-a.service.d")).unwrap();
+        fs::write(d.path().join("gdrive-a.service.d/skdrive-progress.conf"), "[Service]\nRuntimeDirectory=%N\n").unwrap();
         fs::write(d.path().join("gdrive-odd.service"), "[Service]\nExecStart=sleep 5\n").unwrap();
         fs::create_dir(d.path().join("gdrive-changed.service.d")).unwrap();
         fs::write(d.path().join("gdrive-changed.service.d/x.conf"), "[Service]\nExecStart=\nExecStart=true\n").unwrap();
