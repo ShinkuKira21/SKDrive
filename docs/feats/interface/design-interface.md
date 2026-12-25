@@ -47,6 +47,8 @@ sidebar shrinks to icons.
 ## Browsing
 
 - One click opens a folder, and one click selects a file.
+- Double-clicking a file, or pressing Enter on it, opens it in its default app. A file that is
+  not on this PC downloads first, and the window shows that it is downloading.
 - Folders come before files.
 - Listing a folder never downloads the files in it.
 - Only the visible rows are drawn, so a folder of 10,000 files stays smooth.
