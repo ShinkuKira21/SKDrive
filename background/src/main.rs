@@ -1,18 +1,16 @@
 //! Runs in the background from sign-in. Watches the Google Drive mounts and shows uploads as
-//! notifications and in the tray. It only reads: it never changes a mount or a user's file.
+//! notifications. It only reads: it never changes a mount or a user's file.
 //!
 //! The behaviour is described in docs/feats/upload-status/design-notifications.md.
 mod batch;
 mod notify;
-mod tray;
 
-use batch::{size, Batch, Text};
+use batch::{Batch, Text};
 use notify::{Desktop, Event, Shown};
 use serde::{Deserialize, Serialize};
 use skdrive_engine::{
     engine::Engine,
     mounts::{discover, is_connected, Folders, Found},
-    tracker::Outcome,
 };
 use std::{
     collections::HashMap,
@@ -26,7 +24,6 @@ use std::{
     sync::mpsc,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
-use tray::View;
 
 /// Shorter than the 5 seconds rclone waits before uploading, so a small file is seen waiting.
 const EVERY: Duration = Duration::from_secs(3);
@@ -34,7 +31,6 @@ const LOOK_FOR_MOUNTS: Duration = Duration::from_secs(60);
 /// A shorter batch than this gets no progress notification.
 const SHORT_BATCH: u64 = 10;
 const TROUBLE: Duration = Duration::from_secs(30);
-const LISTED: usize = 10;
 
 /// What is kept across a restart.
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
@@ -200,53 +196,6 @@ impl App {
         self.trouble.retain(|id, _| known(id));
         self.found = found;
     }
-
-    fn view(&self) -> View {
-        let counts = self.saved.batch.counts();
-        let mut waiting: Vec<_> = self.saved.batch.waiting().collect();
-        let uploading = !waiting.is_empty();
-        let more = waiting.len().saturating_sub(LISTED);
-        waiting.truncate(LISTED);
-        let mut waiting: Vec<_> = waiting
-            .into_iter()
-            .map(|(path, n)| if n == 0 { name(path) } else { format!("{} ({})", name(path), size(n)) })
-            .collect();
-        if more > 0 {
-            waiting.push(format!("and {more} more"));
-        }
-        let status = match (uploading, counts.files) {
-            (false, _) if self.found.mounts.is_empty() => "No Google Drive found".into(),
-            (false, _) => "Nothing is uploading".into(),
-            (true, 1) => "Uploading: 1 file".into(),
-            (true, n) => format!("Uploading: {} of {n} files", counts.on_google),
-        };
-        let recent = self.engine.history().take(LISTED).map(|f| {
-            let outcome = match f.outcome {
-                Outcome::OnGoogle => "On Google",
-                Outcome::Unconfirmed => "Not confirmed",
-            };
-            format!("{}: {outcome}", name(&f.path))
-        });
-        let troubled = self.found.mounts.iter().filter(|m| self.trouble.contains_key(&m.id));
-        let problems = troubled
-            .map(|m| {
-                let why = if is_connected(&m.path) { "can't be checked" } else { "is disconnected" };
-                format!("{} {why}", m.label)
-            })
-            .chain(self.found.problems.iter().map(|p| format!("Can't use {}: {}", p.service, p.reason)));
-        View { uploading, status, waiting, recent: recent.collect(), problems: problems.collect() }
-    }
-}
-
-/// The file's name, short enough for a menu.
-fn name(path: &str) -> String {
-    let name = path.rsplit('/').next().unwrap_or(path);
-    if name.chars().count() <= 40 {
-        return name.into();
-    }
-    // Keep the end, because that is where the kind of file is.
-    let end: Vec<_> = name.chars().rev().take(12).collect();
-    name.chars().take(27).chain(['…']).chain(end.into_iter().rev()).collect()
 }
 
 fn now() -> u64 {
@@ -282,7 +231,7 @@ fn run() -> Result<(), Box<dyn Error>> {
         saved: Saved::load(&saved_at)?,
         saved_at,
         unsaved: false,
-        desktop: Desktop::connect(events.clone())?,
+        desktop: Desktop::connect(events)?,
         found: Found::default(),
         trouble: HashMap::new(),
         last_text: None,
@@ -290,9 +239,6 @@ fn run() -> Result<(), Box<dyn Error>> {
     };
     app.look_for_mounts(&folders);
     let mut looked = Instant::now();
-    let mut view = app.view();
-    let icon = tray::start(view.clone(), events);
-    let icon = app.log.note("no tray icon", icon);
 
     loop {
         if looked.elapsed() >= LOOK_FOR_MOUNTS {
@@ -304,25 +250,12 @@ fn run() -> Result<(), Box<dyn Error>> {
         app.save();
         app.tell();
         app.save();
-        let new = app.view();
-        if let Some(icon) = icon.as_ref().filter(|_| new != view) {
-            icon.update(|t| t.show(new.clone()));
-            view = new;
-        }
 
         let next = Instant::now() + EVERY;
         while let Ok(event) = inbox.recv_timeout(next.saturating_duration_since(Instant::now())) {
             match event {
                 Event::Dismissed(id) => app.dismissed(id),
                 Event::Lost => return Err("the desktop session ended".into()),
-                Event::Quit => {
-                    app.close_progress();
-                    app.save();
-                    if let Some(icon) = icon {
-                        icon.shutdown().wait();
-                    }
-                    return Ok(());
-                }
             }
         }
     }

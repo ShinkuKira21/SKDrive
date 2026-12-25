@@ -21,7 +21,6 @@ pub enum Event {
     Dismissed(u32),
     /// The desktop session's message bus has gone.
     Lost,
-    Quit,
 }
 
 /// A notification that is showing. Its number means something only to the service that gave it, so

@@ -140,17 +140,11 @@ impl Batch {
 
     /// Something was uploading, and nothing is any more.
     pub fn is_finished(&self) -> bool {
-        !self.is_empty() && self.waiting().next().is_none()
+        !self.is_empty() && !self.files.keys().any(|m| self.waits_on(m))
     }
 
     pub fn waits_on(&self, mount: &str) -> bool {
         self.files.get(mount).is_some_and(|f| f.values().any(|m| m.stage == Stage::Waiting))
-    }
-
-    /// Path and size of each file that is not on Google yet.
-    pub fn waiting(&self) -> impl Iterator<Item = (&str, u64)> {
-        let all = self.files.values().flatten();
-        all.filter(|(_, m)| m.stage == Stage::Waiting).map(|(p, m)| (p.as_str(), m.size))
     }
 
     pub fn counts(&self) -> Counts {
@@ -181,8 +175,9 @@ impl Counts {
         }
         let full = self.on_google * 10 / self.files;
         let bar = "▓".repeat(full) + &"░".repeat(10 - full);
+        // One line, because GNOME shows only the first until the notification is expanded.
         let body = format!(
-            "{bar} {} of {}\n{} of {}",
+            "{bar} {}/{} | {}/{}",
             self.on_google,
             files(self.files),
             size(self.bytes_on_google),
@@ -218,7 +213,7 @@ fn files(n: usize) -> String {
 }
 
 /// In thousands, like GNOME Files.
-pub fn size(bytes: u64) -> String {
+fn size(bytes: u64) -> String {
     let mut n = bytes as f64;
     let mut unit = "bytes";
     for u in ["KB", "MB", "GB", "TB"] {
@@ -261,7 +256,7 @@ mod tests {
         assert_eq!(b.counts().progress().body, "1 file, 30 bytes");
         b.update("p", &scan(&[("a", G, 30), ("b", W, 70)]), &[done("a", 30, Outcome::OnGoogle)], t, 8);
         assert_eq!(b.started, 5);
-        assert_eq!(b.counts().progress().body, "▓▓▓▓▓░░░░░ 1 of 2 files\n30 bytes of 100 bytes");
+        assert_eq!(b.counts().progress().body, "▓▓▓▓▓░░░░░ 1/2 files | 30 bytes/100 bytes");
         assert!(!b.is_finished());
         b.update("p", &scan(&[("a", G, 30), ("b", G, 70)]), &[done("b", 70, Outcome::OnGoogle)], t, 9);
         assert!(b.is_finished());
@@ -353,7 +348,7 @@ mod tests {
     #[test]
     fn the_bar_is_never_full_early() {
         let c = Counts { files: 1000, on_google: 999, bytes: 1, ..Counts::default() };
-        assert!(c.progress().body.starts_with("▓▓▓▓▓▓▓▓▓░ 999 of 1000 files"));
+        assert!(c.progress().body.starts_with("▓▓▓▓▓▓▓▓▓░ 999/1000 files"));
     }
 
     #[test]
