@@ -16,7 +16,7 @@ use std::{
 const LIMIT: Duration = Duration::from_secs(1);
 const MAX_REPLY: u64 = 4 << 20;
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", tag = "kind")]
 pub enum Progress {
     Uploading {
