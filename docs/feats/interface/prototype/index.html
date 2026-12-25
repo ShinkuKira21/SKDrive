@@ -4,301 +4,368 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>SKDrive prototype</title>
-<!-- Prototype only: sample data, no rclone, no real files. Tailwind compiles in the browser, so it needs the internet. -->
+<!-- Prototype only: sample data, no rclone, no real files. Tailwind and the Phosphor icons load from CDNs, so it needs the internet. -->
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@phosphor-icons/web@2.1.1/src/regular/style.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@phosphor-icons/web@2.1.1/src/fill/style.css">
 <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4.1.11"></script>
 <style type="text/tailwindcss">
 @custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *));
 @theme inline {
-  --font-sans: Inter, "Adwaita Sans", Cantarell, system-ui, sans-serif;
-  --color-bg: var(--bg); --color-side: var(--side); --color-row: var(--row); --color-hover: var(--hover);
-  --color-sel: var(--sel); --color-line: var(--line); --color-ink: var(--ink); --color-mute: var(--mute);
-  --color-pop: var(--pop); --color-accent: var(--accent);
+  --font-sans: "Adwaita Sans", Cantarell, system-ui, sans-serif;
+  --color-bg: var(--bg); --color-side: var(--side); --color-raised: var(--raised); --color-hover: var(--hover); --color-sel: var(--sel);
+  --color-line: var(--line); --color-ink: var(--ink); --color-mute: var(--mute); --color-accent: var(--accent); --color-warn: var(--warn); --color-good: var(--good); --color-bad: var(--bad);
 }
 @layer base {
-  :root { color-scheme: light; --bg:#f5f7fb; --side:#ffffff; --row:#ffffff; --hover:#e9eef7; --sel:#d5e3f8; --line:#d9e0eb; --ink:#172033; --mute:#56637a; --pop:#ffffff; --accent:#3f66e0; }
-  [data-theme=dark] { color-scheme: dark; --bg:#0b1017; --side:#101722; --row:#131a26; --hover:#1a2434; --sel:#243b57; --line:#263246; --ink:#e9eff9; --mute:#98a5ba; --pop:#202a3a; --accent:#8aa6ff; }
-  button:not(:disabled) { cursor: pointer; }
-  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  dialog::backdrop { background: #04070ccc; }
+  :root { color-scheme: light; --bg:#fdfdfe; --side:#f1f4f8; --raised:#f6f8fb; --hover:#ebeff5; --sel:#d9e7fd; --line:#dde2ea; --ink:#1a202a; --mute:#566072; --accent:#1d5fd1; --warn:#935200; --good:#17703f; --bad:#b9252f; }
+  [data-theme=dark] { color-scheme: dark; --bg:#10151d; --side:#0b0f15; --raised:#171d28; --hover:#1b2230; --sel:#213a5e; --line:#263041; --ink:#e7ebf2; --mute:#98a3b5; --accent:#78adff; --warn:#f5b850; --good:#62cf93; --bad:#ff8d8d; }
+  button:not(:disabled), label:has(input:not(:disabled)) { cursor: pointer; }
+  button, a { transition: background-color .12s, color .12s; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  dialog::backdrop { background: #04070c99; }
 }
 @layer components {
-  .cols { @apply grid items-center gap-3 px-3.5 grid-cols-[minmax(0,1fr)_150px] md:grid-cols-[minmax(0,1fr)_60px_76px_124px_134px]; }
-  .mi { @apply flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-[13px] hover:bg-sel focus:bg-sel focus:outline-none disabled:opacity-50 disabled:hover:bg-transparent; }
-  .btn { @apply rounded-lg border border-line px-3.5 py-2 text-[13px] font-medium hover:bg-hover; }
-  .nav { @apply relative flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-[13px] text-mute hover:bg-hover hover:text-ink max-lg:justify-center aria-[current=page]:bg-sel aria-[current=page]:text-ink; }
+  .grid-row { @apply grid grid-cols-[minmax(0,1fr)_132px_32px] items-center gap-3 @xl:grid-cols-[minmax(0,1fr)_132px_150px_32px] @3xl:grid-cols-[minmax(0,1fr)_140px_156px_88px_84px_32px]; }
+  .c-pol { @apply hidden @xl:flex; } .c-size, .c-date { @apply hidden whitespace-nowrap @3xl:block; }
+  .tool { @apply grid size-9 shrink-0 place-items-center rounded-lg text-lg text-mute hover:bg-hover hover:text-ink disabled:opacity-35 disabled:hover:bg-transparent aria-pressed:bg-hover aria-pressed:text-ink; }
+  .nav { @apply flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-mute hover:bg-hover hover:text-ink max-[760px]:justify-center max-[760px]:px-0 aria-[current=page]:bg-sel aria-[current=page]:font-medium aria-[current=page]:text-ink; }
+  .btn { @apply flex items-center justify-center gap-2 rounded-lg border border-line bg-raised px-3 py-2 font-medium whitespace-nowrap hover:bg-hover active:translate-y-px; }
+  .btn-main { @apply border-transparent bg-[#1f5fce] text-white hover:bg-[#184fae]; }
+  .btn-bad { @apply border-transparent bg-[#bd2a35] text-white hover:bg-[#9f1f29]; }
+  .mi { @apply flex w-full items-center gap-3 rounded-lg px-2.5 py-1.5 text-left hover:bg-sel focus:bg-sel focus:outline-none disabled:opacity-50 disabled:hover:bg-transparent; }
 }
 </style>
 </head>
-<body class="flex h-dvh overflow-hidden bg-bg font-sans text-sm text-ink antialiased">
+<body class="flex h-dvh overflow-hidden bg-bg font-sans text-[13px] text-ink antialiased">
 
-<aside class="flex w-16 shrink-0 flex-col border-r border-line bg-side p-2.5 lg:w-60">
-  <div class="mb-6 flex items-center gap-3 px-2 pt-3 max-lg:justify-center max-lg:px-0">
-    <span class="grid size-8 shrink-0 place-items-center rounded-lg bg-linear-to-br from-blue-500 to-violet-500 text-white" data-i="cloud"></span>
-    <span class="text-lg font-semibold tracking-tight max-lg:hidden">SKDrive</span>
+<aside class="flex w-14 shrink-0 flex-col border-r border-line bg-side p-2 min-[760px]:w-56">
+  <div class="flex h-11 items-center gap-2.5 px-2 max-[760px]:justify-center">
+    <i class="ph-fill ph-cloud-check text-2xl text-accent"></i><span class="text-base font-semibold max-[760px]:hidden">SKDrive</span>
   </div>
-  <p class="mb-2 px-3 text-[11px] font-semibold text-mute max-lg:hidden">Cloud drives</p>
-  <nav id="drives" class="mb-6 space-y-1" aria-label="Cloud drives"></nav>
-  <p class="mb-2 px-3 text-[11px] font-semibold text-mute max-lg:hidden">Workspace</p>
-  <nav class="space-y-1" aria-label="Workspace">
-    <button class="nav" id="nav-transfers" title="Transfers"><span data-i="transfer"></span><span class="max-lg:sr-only">Transfers</span><span id="tcount" class="ml-auto rounded-full bg-accent/20 px-2 text-xs text-ink tabular-nums max-lg:hidden"></span></button>
-    <button class="nav" id="nav-settings" title="Settings"><span data-i="gear"></span><span class="max-lg:sr-only">Settings</span></button>
-  </nav>
-  <div id="conn" class="mt-auto rounded-xl border border-line bg-row p-3.5 text-xs max-lg:hidden"></div>
+  <nav id="drives" class="mt-3 space-y-0.5" aria-label="Drives"></nav>
+  <div class="mt-auto space-y-0.5">
+    <button id="tray" class="mb-2 block w-full rounded-lg border border-line bg-raised p-3 text-left hover:bg-hover max-[760px]:p-2 max-[760px]:text-center"></button>
+    <button class="nav" id="nav-settings" title="Settings"><i class="ph ph-gear-six text-lg"></i><span class="max-[760px]:sr-only">Settings</span></button>
+  </div>
 </aside>
 
-<div class="flex min-w-0 flex-1 flex-col">
-  <header class="flex h-[68px] shrink-0 items-center gap-1 border-b border-line px-4 lg:px-6">
-    <button id="back" class="rounded-lg p-2 hover:bg-hover disabled:opacity-35" aria-label="Back" title="Back"><span data-i="left"></span></button>
-    <button id="fwd" class="rounded-lg p-2 hover:bg-hover disabled:opacity-35" aria-label="Forward" title="Forward"><span data-i="right"></span></button>
-    <button id="up" class="rounded-lg p-2 hover:bg-hover disabled:opacity-35" aria-label="Up to parent folder" title="Up"><span data-i="up"></span></button>
-    <nav id="crumb" class="mx-2 flex min-w-0 flex-1 items-center gap-1 overflow-hidden text-[13px]" aria-label="Path"></nav>
-    <label class="flex w-36 shrink-0 items-center gap-2 rounded-lg border border-line bg-row px-3 py-2 text-mute focus-within:border-accent sm:w-52">
-      <span data-i="search"></span><input id="search" type="search" placeholder="Search this folder" aria-label="Search this folder" class="w-full min-w-0 bg-transparent text-[13px] text-ink outline-none placeholder:text-mute">
+<div class="relative flex min-w-0 flex-1 flex-col">
+  <header class="flex h-14 shrink-0 items-center gap-0.5 border-b border-line px-3">
+    <button id="back" class="tool" aria-label="Back" title="Back (Alt+Left)"><i class="ph ph-arrow-left"></i></button>
+    <button id="fwd" class="tool" aria-label="Forward" title="Forward (Alt+Right)"><i class="ph ph-arrow-right"></i></button>
+    <button id="up" class="tool" aria-label="Up to parent folder" title="Parent folder (Backspace)"><i class="ph ph-arrow-up"></i></button>
+    <nav id="crumb" class="mx-1.5 flex min-w-0 flex-1 items-center overflow-hidden text-[15px]" aria-label="Path"></nav>
+    <label id="searchbox" class="flex w-32 shrink items-center gap-2 rounded-lg border border-line bg-raised px-2.5 py-1.5 text-mute focus-within:border-accent min-[860px]:w-52">
+      <i class="ph ph-magnifying-glass text-base"></i><input id="search" type="search" placeholder="Search folder" aria-label="Search this folder" title="Ctrl+F" class="w-full min-w-0 bg-transparent text-ink outline-none placeholder:text-mute">
     </label>
+    <button id="ptoggle" class="tool ml-1" aria-label="Details panel" title="Details panel"><i class="ph ph-sidebar-simple -scale-x-100"></i></button>
   </header>
-  <main id="main" class="flex min-h-0 flex-1 flex-col px-4 pt-7 lg:px-8"></main>
-  <footer class="flex h-10 shrink-0 items-center justify-between gap-4 border-t border-line px-4 text-xs text-mute lg:px-8">
-    <span id="where" class="truncate"></span><span id="summary" class="shrink-0"></span>
-  </footer>
+  <div class="relative flex min-h-0 flex-1">
+    <main id="main" class="@container flex min-w-0 flex-1 flex-col"></main>
+    <aside id="panel" aria-label="Details" class="w-[300px] shrink-0 overflow-auto border-l border-line bg-bg max-[860px]:absolute max-[860px]:inset-y-0 max-[860px]:right-0 max-[860px]:z-10 max-[860px]:shadow-2xl"></aside>
+  </div>
 </div>
 
-<div id="menu" role="menu" aria-label="File actions" class="fixed z-40 hidden max-h-[calc(100dvh-16px)] w-80 overflow-auto rounded-xl border border-line bg-pop p-1.5 shadow-2xl shadow-black/40"></div>
-<dialog id="dlg" class="m-auto w-[min(440px,calc(100vw-32px))] rounded-2xl border border-line bg-pop p-6 text-ink shadow-2xl"></dialog>
-<div id="toasts" role="status" aria-live="polite" class="pointer-events-none fixed right-5 bottom-14 z-30 flex w-80 flex-col gap-2"></div>
+<div id="menu" role="menu" aria-label="File actions" class="fixed z-30 hidden max-h-[calc(100dvh-16px)] w-72 overflow-auto rounded-xl border border-line bg-raised p-1.5 shadow-2xl shadow-black/40"></div>
+<dialog id="dlg" aria-labelledby="dt" class="m-auto w-[min(420px,calc(100vw-32px))] rounded-xl border border-line bg-raised p-5 text-[13px] text-ink shadow-2xl"></dialog>
+<div id="toasts" role="status" aria-live="polite" class="pointer-events-none fixed bottom-5 left-1/2 z-20 flex w-max max-w-[calc(100vw-32px)] -translate-x-1/2 flex-col items-center gap-2"></div>
 
 <script>
-const $ = id => document.getElementById(id);
-const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
-const PATHS = {
-  cloud:'M7 18h10a4 4 0 0 0 .6-7.95A6 6 0 0 0 6 9.5 4.3 4.3 0 0 0 7 18Z', left:'M19 12H5m6-6-6 6 6 6', right:'M5 12h14m-6-6 6 6-6 6', up:'M12 19V5m-6 6 6-6 6 6',
-  chev:'m9 6 6 6-6 6', search:'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14Zm5-2 4 4', transfer:'M8 20V5M4 9l4-4 4 4m4-5v15m-4-4 4 4 4-4',
-  gear:'M4 7h9m4 0h3M4 17h3m4 0h9M15 9.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Zm-6 10a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z',
-  folder:'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z', file:'M7 3h7l4 4v14H7V3Zm7 0v4h4M10 12h5m-5 4h5',
-  down:'M12 4v12m-5-5 5 5 5-5M5 20h14', code:'m8 8-4 4 4 4m8-8 4 4-4 4M13.5 5l-3 14', policy:'M12 3 5 6v5c0 4.5 3 8 7 10 4-2 7-5.500 7-10V6l-7-3Z',
-  pen:'M4 20h4L19 9l-4-4L4 16v4Z', bin:'M5 7h14M10 7V4h4v3m-7 0 1 13h8l1-13', check:'m5 12 5 5 9-10', clock:'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Zm0-14v5l3 2',
-  pc:'M4 5h16v11H4V5Zm5 15h6m-3-4v4', auto:'M20 11a8 8 0 0 0-14.500-4L4 9m0-5v5h5M4 13a8 8 0 0 0 14.500 4l1.500-2m0 5v-5h-5', help:'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM9.500 9.500a2.500 2.500 0 1 1 3.500 2.300c-.700.300-1 .800-1 1.700m0 3v.1', warn:'M12 4 2.500 20h19L12 4Zm0 6v4m0 3v.1'
-};
-const ic = (n, c = 'size-[18px]') => `<svg class="${c} shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${PATHS[n]}"/></svg>`;
-document.querySelectorAll('[data-i]').forEach(e => e.innerHTML = ic(e.dataset.i));
+const $ = id => document.getElementById(id), esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+const ic = (n, c = '', fill) => `<i class="${fill ? 'ph-fill' : 'ph'} ph-${n} ${c}" aria-hidden="true"></i>`;
+const plural = (n, w) => `${n.toLocaleString()} ${w}${n === 1 ? '' : 's'}`;
 
 /* ---------- sample data ---------- */
-let uid = 0;
-const D = (name, kids, o = {}) => { const n = { id: ++uid, name, dir: true, kids, date: 'Today', policy: 'auto', ...o }; kids.forEach(k => k.parent = n); return n; };
-const F = (name, mb, up = 'done', o = {}) => ({ id: ++uid, name, mb, up, pct: 0, date: 'Today', policy: 'auto', ...o });
+let uid = 0; const NOW = new Date(2026, 11, 25);
+const D = (name, kids, o = {}) => { const n = { id: ++uid, name, dir: true, kids, age: 0, policy: 'auto', ...o }; kids.forEach(k => k.parent = n); return n; };
+const F = (name, mb, up = 'done', o = {}) => ({ id: ++uid, name, mb, up, pct: 0, age: 0, policy: 'auto', ...o });
 const drives = [
   D('Google Drive', [
     D('Documents', [
-      D('Invoices', [F('January.pdf', .4), F('February.pdf', .5), F('March.pdf', .4, 'waiting')], { policy: 'cloud' }),
-      F('Notes.txt', .005, 'done', { policy: 'thirty' }), F('Roadmap.md', .012, 'done', { policy: 'keep' }), F('Presentation.odp', 48, 'uploading', { pct: 34 })
+      D('Invoices', [F('January.pdf', .4, 'done', { age: 320 }), F('February.pdf', .5, 'done', { age: 290 }), F('March.pdf', .4, 'waiting')], { policy: 'cloud' }),
+      F('Notes.txt', .005, 'done', { policy: 'thirty', age: 1 }), F('Roadmap.md', .012, 'done', { policy: 'keep' }), F('Presentation.odp', 48, 'uploading', { pct: 34 }), F('Tax return.pdf', 1.8, 'done', { age: 45 })
     ]),
-    D('Pictures', [D('Holiday', [F('beach.jpg', 6), F('harbour.jpg', 7)], { date: 'Dec 12' }), F('portrait.png', 9)], { date: 'Yesterday' }),
-    D('Projects', [D('Website', [F('index.html', .02), F('style.css', .01)]), F('demo-video.mp4', 850, 'uploading', { pct: 61 }), F('demo-raw.mov', 2400, 'waiting')], { date: 'Dec 21' }),
-    D('Large folder', Array.from({ length: 10000 }, (_, i) => F(`Photo ${String(i + 1).padStart(5, '0')}.jpg`, 3 + i % 6, 'done', { date: 'Dec 1' })), { date: 'Dec 1' }),
-    D('Empty folder', [], { date: 'Dec 3' }),
-    F('Budget.ods', .2, 'unknown', { date: 'Dec 18' })
+    D('Pictures', [D('Holiday', [F('beach.jpg', 6, 'done', { age: 13 }), F('harbour.jpg', 7, 'done', { age: 13 })], { age: 13 }), F('portrait.png', 9, 'done', { age: 1 })], { age: 1 }),
+    D('Projects', [D('Website', [F('index.html', .02), F('style.css', .01)]), F('demo-video.mp4', 850, 'uploading', { pct: 61 }), F('demo-raw.mov', 2400, 'waiting')], { age: 4 }),
+    D('Large folder', Array.from({ length: 10000 }, (_, i) => F(`Photo ${String(i + 1).padStart(5, '0')}.jpg`, 3 + i % 6, 'done', { age: 24 + i % 300 })), { age: 24 }),
+    D('Empty folder', [], { age: 22 }), F('Budget.ods', .2, 'unknown', { age: 7 }), F('Letter.docx', .1, 'done', { age: 30 }), F('Backup.zip', 640, 'done', { age: 60, policy: 'cloud' })
   ], { kind: 'google', on: true }),
   D('Work Drive', [
-    D('Team folder', [F('Schedule.ods', .3), F('Brief.pdf', 2)], { shared: true, policy: 'keep' }),
-    D('Archive', [F('2025.zip', 5200, 'done', { policy: 'cloud' })], { date: 'Nov 30' })
+    D('Team folder', [F('Schedule.ods', .3), F('Brief.pdf', 2)], { shared: true, policy: 'keep' }), D('Archive', [F('2025.zip', 5200, 'done', { policy: 'cloud', age: 25 })], { age: 25 })
   ], { kind: 'google', on: true }),
   D('OneDrive', [D('Shared', [F('Agenda.docx', .1, 'unknown')]), F('Report.docx', 1.2, 'unknown')], { kind: 'onedrive', on: true })
 ];
 const POL = {
-  keep: ['Keep on System Always', 'Always on system', 'pc', 'border-emerald-600/40 bg-emerald-500/12 text-emerald-800 dark:text-emerald-300'],
-  thirty: ['Keep for 30 days on system', 'Keep for 30 days', 'clock', 'border-amber-600/40 bg-amber-500/12 text-amber-800 dark:text-amber-300'],
-  cloud: ['Cloud Only', 'Cloud only', 'cloud', 'border-blue-500/40 bg-blue-500/12 text-blue-800 dark:text-blue-200'],
-  auto: ['Automatic', '', 'auto', '']
+  auto: ['Automatic', 'Automatic', 'arrows-clockwise', 'SKDrive decides what stays here'],
+  keep: ['Keep on System Always', 'Always on system', 'push-pin', 'Opens without the internet'],
+  thirty: ['Keep for 30 days on system', 'Keep for 30 days', 'clock-countdown', 'Counts from when it was last opened'],
+  cloud: ['Cloud Only', 'Cloud only', 'cloud', '']
 };
-const UPS = {
-  done: ['check', 'text-emerald-700 dark:text-emerald-400', () => 'On Google'], waiting: ['clock', 'text-amber-700 dark:text-amber-300', () => 'Waiting'],
-  uploading: ['up', 'text-blue-700 dark:text-blue-300', n => n.dir ? 'Uploading' : `Uploading ${Math.floor(n.pct)}%`], unknown: ['help', 'text-mute', () => 'Unknown']
-};
-const RISK = ['done', 'unknown', 'uploading', 'waiting'];
+const TYPES = [[/\.(jpe?g|png)$/i, 'file-image', 'text-emerald-600 dark:text-emerald-400', 'Image','Image Viewer'], [/\.(mp4|mov)$/i, 'file-video', 'text-fuchsia-600 dark:text-fuchsia-400', 'Video','Videos'], [/\.pdf$/i, 'file-pdf', 'text-red-600 dark:text-red-400', 'PDF document','Document Viewer'], [/\.zip$/i, 'file-zip', 'text-amber-600 dark:text-amber-400', 'Archive','Archive Manager'], [/\.ods$/i, 'file-xls', 'text-green-600 dark:text-green-400', 'Spreadsheet','LibreOffice Calc'], [/\.odp$/i, 'file-ppt', 'text-orange-600 dark:text-orange-400', 'Presentation','LibreOffice Impress'], [/\.docx$/i, 'file-doc', 'text-blue-600 dark:text-blue-400', 'Document','LibreOffice Writer'], [/\.(html|css)$/i, 'file-code', 'text-sky-600 dark:text-sky-400', 'Code','Web Browser']];
+const typeOf = n => n.dir ? [0, 'folder', 'text-[#4d8df0]', n.parent ? 'Folder' : 'Drive'] : TYPES.find(t => t[0].test(n.name)) || [0, 'file-text', 'text-mute', 'Text file', 'Text Editor'];
 
-/* ---------- state ---------- */
-let view = 'files', cur = drives[0], sel = null, query = '', hist = [], fut = [], busy = false, slow = false, theme = 'dark';
+/* ---------- state and helpers ---------- */
+let view = 'files', cur = drives[0], sel = new Set, cursor = null, anchor = null, query = '', hist = [], fut = [], busy = false, slow = false, theme = 'dark', sort = ['name', 1], editing = null, panel = innerWidth > 860;
 let queue = [], finished = [];
-const walk = (n, f) => { f(n); n.dir && n.kids.forEach(k => walk(k, f)); };
-drives.forEach(d => walk(d, n => { if (n.up === 'waiting' || n.up === 'uploading') queue.push(n); }));
-const chain = n => { const a = []; for (; n; n = n.parent) a.unshift(n); return a; };
-const root = n => chain(n)[0];
+const files = n => n.dir ? n.kids.flatMap(files) : [n];
+drives.forEach(d => files(d).forEach(n => (n.up === 'waiting' || n.up === 'uploading') && queue.push(n)));
+queue.sort((a, b) => (b.up === 'uploading') - (a.up === 'uploading'));
+const chain = n => { const a = []; for (; n; n = n.parent) a.unshift(n); return a; }, root = n => chain(n)[0];
 const alive = n => drives.includes(root(n)) && chain(n).every((x, i, a) => !i || a[i - 1].kids.includes(x));
-const upOf = n => n.dir ? n.kids.reduce((w, k) => { const u = upOf(k); return !w || RISK.indexOf(u) > RISK.indexOf(w) ? u : w; }, null) : n.up;
 const mbOf = n => n.dir ? n.kids.reduce((s, k) => s + mbOf(k), 0) : n.mb;
 const size = mb => mb >= 1000 ? (mb / 1000).toFixed(1) + ' GB' : mb >= 1 ? Math.round(mb) + ' MB' : Math.max(1, Math.round(mb * 1000)) + ' KB';
-const time = s => s < 5 ? 'a few seconds' : s < 90 ? Math.round(s) + ' seconds' : Math.round(s / 60) + ' minutes';
-const about = s => s < 5 ? time(s) : 'about ' + time(s);
-const list = () => cur.kids.filter(k => k.name.toLowerCase().includes(query.toLowerCase())).sort((a, b) => !!b.dir - !!a.dir || a.name.localeCompare(b.name, undefined, { numeric: true }));
-const setUpText = n => { const u = upOf(n); if (!u) return '<span class="text-mute">Empty</span>'; const [i, c, t] = UPS[u]; return `<span class="flex items-center gap-1.5 ${c}">${ic(i, 'size-4')}<span class="tabular-nums">${t(n)}</span></span>`; };
+const time = s => s < 5 ? 'a few seconds' : s < 90 ? `about ${Math.round(s)} seconds` : `about ${Math.round(s / 60)} minutes`;
+const day = a => a === 0 ? 'Today' : a === 1 ? 'Yesterday' : new Date(NOW - a * 864e5).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+const left = n => time(n.mb * (1 - n.pct / 100) / 6);
+const status = n => { const f = files(n), c = u => f.filter(x => x.up === u).length; return { n: f.length, up: c('uploading'), wait: c('waiting'), unk: c('unknown') }; };
+const SORT = { name: n => n.name, status: n => { const s = status(n); return s.wait ? 0 : s.up ? 1 : s.unk ? 2 : 3; }, policy: n => Object.keys(POL).indexOf(n.policy), size: mbOf, date: n => n.age };
+function list() {
+  const [k, d] = sort, f = SORT[k], q = query.toLowerCase();
+  if (list.key === [cur.id, k, d, q, list.v].join()) return list.out;
+  list.key = [cur.id, k, d, q, list.v].join();
+  return list.out = cur.kids.filter(n => n.name.toLowerCase().includes(q)).map(n => [n, f(n)]).sort(([a, x], [b, y]) => !!b.dir - !!a.dir || d * (k === 'name' ? 0 : x - y) || (k === 'name' ? d : 1) * a.name.localeCompare(b.name, undefined, { numeric: true })).map(x => x[0]);
+}
+list.v = 0; const touch = () => list.v++;
+function cell(n) {
+  const s = status(n), t = (i, c, x) => `<span class="flex items-center gap-1.5 ${c}">${ic(i, 'text-base')}<span class="truncate tabular-nums">${x}</span></span>`;
+  if (n.op) return t(n.op === 'Opening' ? 'arrow-square-out' : 'cloud-arrow-down', 'font-medium text-accent', n.op);
+  if (!s.n) return '<span class="text-mute">Nothing inside</span>';
+  if (n.dir && s.wait + s.up) return t('cloud-arrow-up', 'font-medium text-warn', `${s.wait + s.up} not on Google`);
+  if (s.wait) return t('clock', 'font-medium text-warn', 'Waiting');
+  if (s.up) return t('cloud-arrow-up', 'font-medium text-accent', `Uploading ${Math.floor(n.pct)}%`);
+  if (s.unk) return t('question', 'text-mute', 'Unknown');
+  return t('cloud-check', 'text-mute', 'On Google');
+}
 
 /* ---------- navigation ---------- */
 const place = () => ({ view, cur });
 function go(v, c = cur, record = true) {
+  if (editing) endRename(false);
   if (record) { hist.push(place()); fut = []; }
-  view = v; cur = c; sel = null; query = $('search').value = '';
+  view = v; cur = c; sel.clear(); cursor = anchor = null; query = $('search').value = '';
   if (slow && v === 'files') { busy = true; setTimeout(() => { busy = false; render(); }, 1200); }
   render();
 }
-function step(from, to) { while (from.length) { const p = from.pop(); if (!alive(p.cur)) continue; to.push(place()); go(p.view, p.cur, false); return; } render(); }
-$('back').onclick = () => step(hist, fut); $('fwd').onclick = () => step(fut, hist);
-$('up').onclick = () => cur.parent && go('files', cur.parent);
-$('nav-transfers').onclick = () => view !== 'transfers' && go('transfers'); $('nav-settings').onclick = () => view !== 'settings' && go('settings');
-$('search').oninput = e => { query = e.target.value; sel = null; renderMain(); };
+function step(from, to) { while (from.length) { const p = from.pop(); if (!alive(p.cur)) continue; to.push(place()); return go(p.view, p.cur, false); } renderChrome(); }
+$('back').onclick = () => step(hist, fut); $('fwd').onclick = () => step(fut, hist); $('up').onclick = () => view === 'files' && cur.parent && go('files', cur.parent);
+$('tray').onclick = () => view !== 'transfers' && go('transfers'); $('nav-settings').onclick = () => view !== 'settings' && go('settings');
+$('ptoggle').onclick = () => { panel = !panel; renderPanel(); drawRows(); };
+$('search').oninput = e => { query = e.target.value; sel.clear(); cursor = null; renderMain(); renderPanel(); };
+$('search').onkeydown = e => { if (e.key === 'Escape') { e.target.value = ''; e.target.oninput(e); } if (e.key === 'ArrowDown') { e.preventDefault(); $('scroll')?.focus(); } };
+addEventListener('keydown', e => {
+  if (e.altKey && e.key === 'ArrowLeft') { e.preventDefault(); $('back').click(); } if (e.altKey && e.key === 'ArrowRight') { e.preventDefault(); $('fwd').click(); }
+  if ((e.ctrlKey || e.metaKey) && e.key === 'f' && view === 'files') { e.preventDefault(); $('search').focus(); }
+});
 
-/* ---------- rendering ---------- */
-function render() { renderSide(); renderMain(); }
-function renderSide() {
-  $('drives').innerHTML = drives.map((d, i) => `<button class="nav" data-d="${i}" title="${esc(d.name)}: ${d.on ? 'connected' : 'disconnected'}" ${view === 'files' && root(cur) === d ? 'aria-current="page"' : ''}>${ic('cloud')}<span class="truncate max-lg:sr-only">${esc(d.name)}</span><span class="ml-auto size-2 shrink-0 rounded-full max-lg:absolute max-lg:top-1.5 max-lg:right-1.5 ${d.on ? 'bg-emerald-500' : 'bg-red-500'}"></span><span class="sr-only">${d.on ? 'connected' : 'disconnected'}</span></button>`).join('');
+/* ---------- window chrome ---------- */
+function render() { renderChrome(); renderMain(); renderPanel(); }
+function renderChrome() {
+  $('drives').innerHTML = drives.map((d, i) => `<button class="nav" data-d="${i}" title="${esc(d.name)}${d.on ? '' : ': disconnected'}" ${view === 'files' && root(cur) === d ? 'aria-current="page"' : ''}>${ic(d.kind === 'google' ? 'google-drive-logo' : 'cloud', 'text-lg')}<span class="min-w-0 max-[760px]:sr-only"><span class="block truncate">${esc(d.name)}</span>${d.on ? '' : '<span class="block text-xs font-normal text-bad">Disconnected</span>'}</span></button>`).join('');
   $('drives').querySelectorAll('button').forEach(b => b.onclick = () => go('files', drives[b.dataset.d]));
-  for (const v of ['transfers', 'settings']) view === v ? $('nav-' + v).setAttribute('aria-current', 'page') : $('nav-' + v).removeAttribute('aria-current');
-  const off = drives.filter(d => !d.on);
-  $('conn').innerHTML = `<p class="mb-1 flex items-center gap-2 font-semibold"><span class="size-2 rounded-full ${off.length ? 'bg-red-500' : 'bg-emerald-500'}"></span>${off.length ? off.length + ' drive disconnected' : 'All drives connected'}</p><p class="text-mute">${off.length ? esc(off.map(d => d.name).join(', ')) + " can't be reached" : 'Prototype with sample data'}</p>`;
+  view === 'settings' ? $('nav-settings').setAttribute('aria-current', 'page') : $('nav-settings').removeAttribute('aria-current');
   $('back').disabled = !hist.length; $('fwd').disabled = !fut.length; $('up').disabled = view !== 'files' || !cur.parent;
-  $('search').disabled = view !== 'files';
-  const names = view === 'files' ? chain(cur) : [];
-  $('crumb').innerHTML = names.length ? names.map((n, i) => i === names.length - 1 ? `<span class="truncate px-1.5 font-semibold" aria-current="location">${esc(n.name)}</span>` : `<button class="shrink-0 rounded px-1.5 py-1 text-mute hover:bg-hover hover:text-ink" data-c="${i}">${esc(n.name)}</button><span class="text-mute">/</span>`).join('') : `<span class="px-1.5 font-semibold">${view === 'transfers' ? 'Transfers' : 'Settings'}</span>`;
-  $('crumb').querySelectorAll('button').forEach(b => b.onclick = () => go('files', names[b.dataset.c]));
-  $('where').textContent = names.length ? names.map(n => n.name).join(' / ') : view === 'transfers' ? 'All drives' : 'Settings';
-  renderSummary();
+  $('searchbox').hidden = $('ptoggle').hidden = view !== 'files'; $('searchbox').classList.toggle('hidden!', view !== 'files'); $('ptoggle').classList.toggle('hidden!', view !== 'files');
+  const c = chain(cur);
+  $('crumb').innerHTML = view !== 'files' ? `<h1 class="px-1.5 font-semibold">${view === 'transfers' ? 'Transfers' : 'Settings'}</h1>` : c.map((n, i) => i === c.length - 1 ? `<h1 class="truncate px-1.5 font-semibold">${esc(n.name)}</h1>` : `<button class="min-w-0 truncate rounded-md px-1.5 py-1 text-mute hover:bg-hover hover:text-ink" data-c="${i}">${esc(n.name)}</button>${ic('caret-right', 'shrink-0 text-xs text-mute')}`).join('');
+  $('crumb').querySelectorAll('button').forEach(b => b.onclick = () => go('files', c[b.dataset.c]));
+  renderTray();
 }
-function renderSummary() {
-  const u = queue.filter(n => n.up === 'uploading').length, w = queue.length - u;
-  $('tcount').textContent = queue.length || ''; $('tcount').hidden = !queue.length;
-  $('summary').textContent = (queue.length ? [u && u + ' uploading', w && w + ' waiting'].filter(Boolean).join(', ') : 'Nothing waiting to upload') + ' · Prototype';
+function renderTray() {
+  const u = queue.filter(n => n.up === 'uploading'), t = queue.reduce((s, n) => s + n.mb, 0), p = t ? queue.reduce((s, n) => s + n.mb * n.pct / 100, 0) / t * 100 : 0;
+  $('tray').setAttribute('aria-label', queue.length ? `Transfers: ${plural(queue.length, 'file')} not on Google yet` : 'Transfers: nothing waiting');
+  $('tray').innerHTML = `<span class="hidden max-[760px]:block">${ic(queue.length ? 'cloud-arrow-up' : 'arrows-down-up', 'text-xl ' + (queue.length ? 'text-warn' : 'text-mute'))}<span class="block text-xs tabular-nums">${queue.length || ''}</span></span><span class="block max-[760px]:hidden">${queue.length ? `<span class="block font-medium">${plural(queue.length, 'file')} not on Google yet</span><span class="mt-0.5 block text-xs text-mute">Keep the originals for now</span><span class="mt-2.5 block h-1 overflow-hidden rounded-full bg-line"><span class="block h-full rounded-full bg-accent" style="width:${p}%"></span></span><span class="mt-1.5 block text-xs text-mute">${u.length} uploading, ${queue.length - u.length} waiting</span>` : '<span class="block font-medium">No uploads waiting</span><span class="mt-0.5 block text-xs text-mute">See finished transfers</span>'}</span>`;
 }
-const head = (t, s, r = '') => `<div class="mb-5 flex items-end justify-between gap-4"><div class="min-w-0"><h1 class="truncate text-[26px] leading-tight font-semibold tracking-tight">${esc(t)}</h1><p class="mt-1 text-xs text-mute">${s}</p></div><span class="shrink-0 text-xs text-mute">${r}</span></div>`;
-const note = (i, t, s, b = '') => `<div class="grid flex-1 place-content-center justify-items-center gap-2 pb-20 text-center"><span class="mb-1 text-mute">${ic(i, 'size-9')}</span><p class="font-semibold">${t}</p><p class="max-w-sm text-[13px] text-mute">${s}</p>${b}</div>`;
+
+/* ---------- file list ---------- */
+const note = (i, t, s, b = '') => `<div class="grid flex-1 place-content-center justify-items-center gap-1.5 p-8 text-center">${ic(i, 'mb-1 text-4xl text-mute')}<p class="text-[15px] font-semibold">${t}</p><p class="max-w-xs text-mute">${s}</p>${b}</div>`;
+const H = 44, PAD = 6;
 function renderMain() {
   const m = $('main');
-  if (view === 'transfers') return renderTransfers();
-  if (view === 'settings') return renderSettings();
-  const h = c => head(cur.name, 'Click a folder to open it. Right-click for actions.', c);
-  if (!root(cur).on) { m.innerHTML = h('') + note('warn', `${esc(root(cur).name)} can't be reached`, "This doesn't mean the folder is empty. Your files are listed again once the drive reconnects.", '<button id="retry" class="btn mt-2">Try again</button>'); $('retry').onclick = () => { root(cur).on = true; render(); }; return; }
-  if (busy) { m.innerHTML = h('') + '<div class="space-y-1" role="status" aria-label="Loading folder">' + '<div class="h-[61px] animate-pulse rounded-xl bg-row motion-reduce:animate-none"></div>'.repeat(5) + '</div>'; return; }
-  const items = list(), c = `${items.length.toLocaleString()} ${items.length === 1 ? 'item' : 'items'}`;
-  if (!items.length) { m.innerHTML = h(c) + (query ? note('search', `Nothing here matches “${esc(query)}”`, 'Search only looks in this folder, not in folders inside it.') : note('folder', 'This folder is empty', 'Files added to it will show here.')); return; }
-  m.innerHTML = h(c) + `<div class="cols mb-2 text-[11px] font-semibold text-mute"><span>Name</span><span class="max-md:hidden">Size</span><span class="max-md:hidden">Modified</span><span>Upload</span><span class="max-md:hidden">Storage policy</span></div>
-    <div id="scroll" tabindex="0" role="listbox" aria-label="${esc(cur.name)}" class="-mx-1 min-h-0 flex-1 overflow-auto rounded-xl px-1 pt-0.5 pb-4 focus:outline-none group"><div id="rows" class="relative" style="height:${items.length * 65}px"></div></div>`;
-  const s = $('scroll'); s.onscroll = drawRows; s.onkeydown = listKeys; s.onfocus = () => !sel && s.matches(':focus-visible') && pick(list()[0]);
-  s.onclick = e => { const n = hit(e); if (!n) return; if (n.dir) go('files', n), $('scroll')?.focus({ focusVisible: false }); else pick(n); };
-  s.ondblclick = e => { const n = hit(e); n && !n.dir && openFile(n); };
-  s.oncontextmenu = e => { e.preventDefault(); const n = hit(e) || sel; if (!n) return; pick(n); const r = document.querySelector(`[data-id="${n.id}"]`)?.getBoundingClientRect(); hit(e) ? showMenu(n, e.clientX, e.clientY) : r && showMenu(n, r.left + 60, r.top + 44); };
+  if (view === 'transfers') return renderTransfers(); if (view === 'settings') return renderSettings();
+  if (!root(cur).on) { m.innerHTML = note('cloud-slash', `${esc(root(cur).name)} can’t be reached`, 'This doesn’t mean the folder is empty. Files are listed again once the drive reconnects.', '<button id="retry" class="btn mt-3">Try again</button>'); $('retry').onclick = () => { root(cur).on = true; render(); }; return; }
+  if (busy) { m.innerHTML = `<div class="space-y-1 p-3 pt-11" role="status" aria-label="Loading folder">${'<div class="flex h-10 animate-pulse items-center gap-3 px-3 motion-reduce:animate-none"><span class="size-6 rounded-md bg-hover"></span><span class="h-3 w-40 rounded bg-hover"></span></div>'.repeat(6)}</div>`; return; }
+  const items = list();
+  if (!items.length) { m.innerHTML = query ? note('magnifying-glass', `Nothing here matches “${esc(query)}”`, 'Search looks in this folder only, not in the folders inside it.') : note('folder-open', 'This folder is empty', 'Copy files into it and they show here with their upload status.'); return; }
+  const th = (k, t, c = '') => `<button data-s="${k}" aria-label="Sort by ${t}" class="${c} items-center gap-1 rounded text-left hover:text-ink ${sort[0] === k ? 'text-ink' : ''}">${t}${sort[0] === k ? ic(sort[1] > 0 ? 'caret-up' : 'caret-down', 'ml-1 text-[10px]') : ''}</button>`;
+  m.innerHTML = `<div class="grid-row h-10 shrink-0 border-b border-line px-6 text-xs text-mute">${th('name', 'Name')}${th('status', 'Upload')}${th('policy', 'Storage', 'c-pol')}${th('size', 'Size', 'c-size')}${th('date', 'Modified', 'c-date')}<span></span></div>
+    <div id="scroll" tabindex="0" role="listbox" aria-multiselectable="true" aria-label="${esc(cur.name)}" class="group min-h-0 flex-1 overflow-auto px-3 outline-none"><div id="rows" class="relative" style="height:${items.length * H + PAD * 2}px"></div></div>`;
+  m.querySelectorAll('[data-s]').forEach(b => b.onclick = () => { sort = [b.dataset.s, sort[0] === b.dataset.s ? -sort[1] : 1]; renderMain(); });
+  const s = $('scroll'); s.onscroll = drawRows; s.onkeydown = listKeys; s.onfocus = () => { if (!cursor && s.matches(':focus-visible')) { cursor = list()[0]; paint(); } };
+  s.onclick = e => {
+    if (e.target.closest('input')) return; const n = hit(e); if (!n) return choose([]);
+    if (e.target.closest('[data-more]')) { if (!sel.has(n)) choose([n]); const r = e.target.closest('button').getBoundingClientRect(); return showMenu(r.right - 288, r.bottom + 4); }
+    if (e.target.closest('[data-pick]') || e.ctrlKey || e.metaKey) { sel.has(n) ? sel.delete(n) : sel.add(n); cursor = anchor = n; return selected(); }
+    if (e.shiftKey) return range(n);
+    choose([n]);
+  };
+  s.ondblclick = e => { const n = hit(e); n && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.target.closest('button,input') && open1(n); };
+  s.oncontextmenu = e => { if (e.target.closest('input')) return; e.preventDefault(); const h = hit(e), n = h || cursor; if (!n) return; if (!sel.has(n)) choose([n]); const r = $('row-' + n.id)?.getBoundingClientRect(); h ? showMenu(e.clientX, e.clientY) : r && showMenu(r.left + 48, r.bottom); };
   drawRows();
 }
-const hit = e => { const r = e.target.closest('[data-id]'); return r && cur.kids.find(k => k.id == r.dataset.id); };
+const hit = e => { const r = e.target.closest('[data-id]'); return r && list().find(k => k.id == r.dataset.id); };
+function choose(ns) { sel = new Set(ns); cursor = anchor = ns.at(-1) || null; selected(); }
+function range(n) { const L = list(), a = Math.max(0, L.indexOf(anchor || n)), b = L.indexOf(n); sel = new Set(L.slice(Math.min(a, b), Math.max(a, b) + 1)); cursor = n; selected(); }
+function selected() { paint(); renderPanel(); }
+const rowClass = n => { const on = sel.has(n); return `grid-row group/row absolute inset-x-0 cursor-default rounded-lg px-3 select-none ${on ? 'bg-sel' : 'hover:bg-hover'} ${cursor === n ? 'group-focus-visible:ring-2 group-focus-visible:ring-accent group-focus-visible:ring-inset' : ''}`; };
+const pickIcon = n => { const on = sel.has(n), t = typeOf(n); return `${on ? ic('check-square', 'text-accent', 1) : `<span class="contents group-hover/row:hidden">${ic(t[1], t[2], 1)}</span><span class="hidden text-mute group-hover/row:contents">${ic('square')}</span>`}`; };
+// Selection changes update rows in place. Replacing them between two clicks would lose the double-click.
+function paint() {
+  const s = $('scroll'); if (!s || editing) return;
+  for (const e of $('rows').children) { const n = cur.kids.find(k => k.id == e.dataset.id); if (!n) continue; const on = sel.has(n); e.className = rowClass(n); if (e.getAttribute('aria-selected') !== String(on)) { e.setAttribute('aria-selected', on); e.querySelector('[data-pick]').innerHTML = pickIcon(n); } }
+  cursor ? s.setAttribute('aria-activedescendant', 'row-' + cursor.id) : s.removeAttribute('aria-activedescendant');
+}
 function drawRows() {
-  const s = $('scroll'); if (!s) return; const items = list(), a = Math.max(0, Math.floor(s.scrollTop / 65) - 4), b = Math.min(items.length, a + Math.ceil(s.clientHeight / 65) + 9);
-  $('rows').innerHTML = items.slice(a, b).map((n, i) => { const p = POL[n.policy], on = sel === n;
-    return `<div id="row-${n.id}" data-id="${n.id}" role="option" aria-selected="${on}" aria-posinset="${a + i + 1}" aria-setsize="${items.length}" style="top:${(a + i) * 65}px" class="cols absolute inset-x-0 h-[61px] cursor-default rounded-xl select-none ${on ? 'bg-sel group-focus-visible:ring-2 group-focus-visible:ring-accent' : 'bg-row hover:bg-hover'}">
-      <span class="flex min-w-0 items-center gap-3"><span class="grid size-9 shrink-0 place-items-center rounded-lg ${n.dir ? 'bg-blue-500/15 text-blue-600 dark:text-blue-300' : 'bg-mute/12 text-mute'}">${ic(n.dir ? 'folder' : 'file')}</span><span class="truncate font-medium" title="${esc(n.name)}">${esc(n.name)}</span></span>
-      <span class="text-[13px] text-mute max-md:hidden">${n.dir ? '–' : size(n.mb)}</span><span class="text-[13px] text-mute max-md:hidden">${n.date}</span>
-      <span class="text-[13px]" data-up="${n.id}">${setUpText(n)}</span>
-      <span class="max-md:hidden">${p[1] ? `<span class="inline-block rounded-full border px-2.5 py-0.5 text-[11px] whitespace-nowrap ${p[3]}">${p[1]}</span>` : '<span class="sr-only">Automatic</span>'}</span></div>`; }).join('');
-  sel ? s.setAttribute('aria-activedescendant', 'row-' + sel.id) : s.removeAttribute('aria-activedescendant');
+  const s = $('scroll'); if (!s || editing) return; const L = list(), a = Math.max(0, Math.floor(s.scrollTop / H) - 5), b = Math.min(L.length, a + Math.ceil(s.clientHeight / H) + 11);
+  $('rows').innerHTML = L.slice(a, b).map((n, i) => { const on = sel.has(n), p = POL[n.policy], shared = n.shared ? ic('users', 'text-mute', 1) + '<span class="sr-only">shared</span>' : '';
+    return `<div id="row-${n.id}" data-id="${n.id}" role="option" aria-selected="${on}" aria-posinset="${a + i + 1}" aria-setsize="${L.length}" style="top:${(a + i) * H + PAD}px;height:${H - 2}px" class="${rowClass(n)}">
+      <span class="flex min-w-0 items-center gap-2.5"><button data-pick tabindex="-1" aria-label="Select ${esc(n.name)}" class="grid size-7 shrink-0 place-items-center text-2xl">${pickIcon(n)}</button><span class="truncate" data-name title="${esc(n.name)}">${esc(n.name)}</span>${shared}</span>
+      <span data-up="${n.id}" class="min-w-0">${cell(n)}</span>
+      <span class="c-pol min-w-0 items-center gap-1.5 ${n.policy === 'auto' ? 'text-mute' : ''}">${ic(p[2], 'text-base text-mute')}<span class="truncate">${p[1]}</span></span>
+      <span class="c-size text-mute tabular-nums">${n.dir ? plural(n.kids.length, 'item') : size(n.mb)}</span><span class="c-date text-mute">${day(n.age)}</span>
+      <button data-more tabindex="-1" aria-label="Actions for ${esc(n.name)}" title="Actions" class="grid size-8 place-items-center rounded-lg text-xl text-mute hover:bg-line hover:text-ink">${ic('dots-three')}</button></div>`; }).join('');
+  cursor ? s.setAttribute('aria-activedescendant', 'row-' + cursor.id) : s.removeAttribute('aria-activedescendant');
 }
-function pick(n) { sel = n; const s = $('scroll'), i = list().indexOf(n); if (s && i >= 0) { if (i * 65 < s.scrollTop) s.scrollTop = i * 65; else if ((i + 1) * 65 > s.scrollTop + s.clientHeight) s.scrollTop = (i + 1) * 65 - s.clientHeight; } drawRows(); }
+function reveal(n) { const s = $('scroll'), i = list().indexOf(n); if (!s || i < 0) return; if (i * H < s.scrollTop) s.scrollTop = i * H; else if ((i + 1) * H + PAD * 2 > s.scrollTop + s.clientHeight) s.scrollTop = (i + 1) * H + PAD * 2 - s.clientHeight; }
 function listKeys(e) {
-  const L = list(), i = L.indexOf(sel), page = Math.max(1, Math.floor(e.currentTarget.clientHeight / 65)); if (e.altKey || e.ctrlKey) return;
-  const to = { ArrowDown: i + 1, ArrowUp: i < 0 ? 0 : i - 1, Home: 0, End: L.length - 1, PageDown: i + page, PageUp: i - page }[e.key];
-  if (to !== undefined) { e.preventDefault(); pick(L[Math.max(0, Math.min(L.length - 1, to))]); }
-  else if (e.key === 'Backspace') cur.parent && (go('files', cur.parent), $('scroll')?.focus());
-  else if (!sel) return;
-  else if (e.key === 'Enter') { e.preventDefault(); sel.dir ? (go('files', sel), $('scroll')?.focus()) : openFile(sel); }
-  else if (e.key === 'F2') { e.preventDefault(); rename(sel); } else if (e.key === 'Delete') del(sel);
+  if (e.target.tagName === 'INPUT') return; const L = list(), i = L.indexOf(cursor), pg = Math.max(1, Math.floor(e.currentTarget.clientHeight / H)); if (e.altKey) return;
+  if ((e.ctrlKey || e.metaKey) && e.key === 'a') { e.preventDefault(); sel = new Set(L); return selected(); } if (e.ctrlKey || e.metaKey) return;
+  const to = { ArrowDown: sel.size || i > 0 ? i + 1 : Math.max(i, 0), ArrowUp: Math.max(i, 1) - 1, Home: 0, End: L.length - 1, PageDown: i + pg, PageUp: i - pg }[e.key], one = [...sel];
+  if (to !== undefined) { e.preventDefault(); const n = L[Math.max(0, Math.min(L.length - 1, to))]; reveal(n); e.shiftKey ? range(n) : choose([n]); }
+  else if (e.key === 'Backspace') { if (cur.parent) { const c = cur; go('files', cur.parent); choose([c]); reveal(c); $('scroll').focus(); } }
+  else if (e.key === 'Escape') choose([]);
+  else if (e.key === ' ' && cursor) { e.preventDefault(); sel.has(cursor) ? sel.delete(cursor) : sel.add(cursor); selected(); }
+  else if (e.key === 'Enter' && one.length === 1) { e.preventDefault(); open1(one[0]); } else if (e.key === 'F2' && one.length === 1) { e.preventDefault(); rename(one[0]); } else if (e.key === 'Delete' && one.length) del(one);
 }
-addEventListener('keydown', e => { if (e.altKey && e.key === 'ArrowLeft') { e.preventDefault(); $('back').click(); } if (e.altKey && e.key === 'ArrowRight') { e.preventDefault(); $('fwd').click(); } });
+
+/* ---------- details panel ---------- */
+function statusBox(ns) {
+  const s = ns.map(status).reduce((a, b) => ({ n: a.n + b.n, up: a.up + b.up, wait: a.wait + b.wait, unk: a.unk + b.unk })), pend = s.up + s.wait, one = ns.length === 1 && !ns[0].dir && ns[0];
+  const box = (i, c, t, d, x = '') => `<div class="flex gap-3">${ic(i, 'mt-0.5 text-2xl ' + c, 1)}<div class="min-w-0 flex-1"><p class="text-[15px] font-semibold">${t}</p><p class="mt-0.5 text-mute">${d}</p>${x}</div></div>`;
+  if (!s.n) return box('folder-open', 'text-mute', 'Nothing inside', 'There is nothing to upload.');
+  if (one && one.up === 'uploading') return box('cloud-arrow-up', 'text-accent', `Uploading, ${Math.floor(one.pct)}%`, `Keep the original. ${left(one)[0].toUpperCase() + left(one).slice(1)} left.`, `<div class="mt-2.5 h-1.5 overflow-hidden rounded-full bg-line"><div class="h-full rounded-full bg-accent" style="width:${one.pct}%"></div></div>`);
+  if (one && one.up === 'waiting') return box('clock', 'text-warn', 'Waiting to upload', 'It’s only on this PC. Keep the original.');
+  if (pend) return box('cloud-arrow-up', 'text-warn', `${plural(pend, 'file')} not on Google yet`, `Keep the originals. ${s.up} uploading, ${s.wait} waiting.`);
+  if (s.unk) return box('question', 'text-mute', 'Upload status unknown', one ? 'SKDrive can’t confirm it uploaded. Keep the original.' : `SKDrive can’t confirm ${plural(s.unk, 'file')} uploaded. Keep the originals.`);
+  return box('cloud-check', 'text-good', 'On Google', one ? 'It’s safe to delete the original.' : 'Everything here has uploaded. It’s safe to delete the originals.');
+}
+function renderPanel() {
+  const p = $('panel'), show = panel && view === 'files' && root(cur).on; p.classList.toggle('hidden', !show); $('ptoggle').setAttribute('aria-pressed', show); if (!show) return;
+  const ns = sel.size ? [...sel] : [cur], one = ns.length === 1 && ns[0], t = one ? typeOf(one) : [0, 'files', 'text-accent'], isRoot = one && !one.parent, od = root(cur).kind === 'onedrive';
+  const mb = ns.reduce((s, n) => s + mbOf(n), 0), pol = ns.every(n => n.policy === ns[0].policy) ? ns[0].policy : '';
+  const meta = one ? isRoot ? plural(one.kids.length, 'item') : `${t[3]}, ${one.dir ? plural(one.kids.length, 'item') : size(one.mb)}` : `${size(mb)} in total`;
+  const keep = p.scrollTop, foc = p.contains(document.activeElement) && (document.activeElement.value || document.activeElement.dataset.a);
+  p.innerHTML = `<div class="flex items-center gap-3 p-5">${ic(t[1], 'text-4xl ' + t[2], 1)}<div class="min-w-0 flex-1"><h2 class="text-[15px] leading-snug font-semibold break-words">${one ? esc(one.name) : plural(ns.length, 'item') + ' selected'}</h2><p class="text-mute">${meta}</p></div></div>
+    ${isRoot || !sel.size ? '' : `<div class="flex gap-2 px-5 pb-5">${one ? `<button class="btn btn-main flex-1" data-a="open">Open</button>` : ''}<button class="btn ${one ? '' : 'flex-1'}" data-a="download" title="Download to Desktop" aria-label="Download to Desktop">${ic('download-simple', 'text-base')}${one ? '' : 'Download'}</button>${one ? `<button class="btn" data-a="rename" title="Rename (F2)" aria-label="Rename">${ic('pencil-simple', 'text-base')}</button>` : ''}<button class="btn text-bad" data-a="delete" title="Delete" aria-label="Delete">${ic('trash', 'text-base')}</button></div>`}
+    <section class="border-t border-line p-5" id="pstatus">${statusBox(ns)}</section>
+    ${isRoot ? `<p class="border-t border-line p-5 text-mute">Click a file or folder to choose where it’s kept. Double-click to open it.</p>` : `<fieldset class="border-t border-line p-5 pb-4"><legend class="float-left mb-2 font-semibold">Where to keep ${one ? 'it' : 'them'}</legend><div class="clear-both -mx-2">
+      ${Object.entries(POL).map(([k, v]) => { const no = od && (k === 'thirty' || k === 'cloud'); return `<label class="flex items-start gap-3 rounded-lg px-2 py-2 ${no ? 'opacity-50' : 'hover:bg-hover'}"><input type="radio" name="pol" value="${k}" ${pol === k ? 'checked' : ''} ${no ? 'disabled' : ''} class="mt-0.5 size-4 accent-accent"><span><span class="block">${v[0]}</span><span class="block text-xs text-mute">${k === 'cloud' ? `Downloads when opened, ${time(mb / 36)}` : v[3]}</span></span></label>`; }).join('')}</div>${od ? '<p class="mt-1 text-xs text-mute">SKDrive can’t confirm OneDrive uploads yet, so it won’t clear these from this PC.</p>' : ''}</fieldset>`}
+    ${one ? `<div class="border-t border-line p-3"><button class="mi" data-a="files">${ic('folder-open', 'text-lg text-mute')}Open with Files</button><button class="mi" data-a="code">${ic('code', 'text-lg text-mute')}Open with VS Code</button></div>` : ''}
+    ${one && chain(one).some(x => x.shared) ? `<p class="flex gap-2.5 border-t border-line p-5 text-mute">${ic('users', 'text-lg')}Shared. Changes here affect everyone who uses it.</p>` : ''}`;
+  p.querySelectorAll('[name=pol]').forEach(r => r.onchange = () => setPolicy(ns, r.value)); p.querySelectorAll('[data-a]').forEach(b => b.onclick = () => act(b.dataset.a, ns));
+  p.scrollTop = keep; if (foc) (p.querySelector(`[value="${foc}"]`) || p.querySelector(`[data-a="${foc}"]`))?.focus();
+}
 
 /* ---------- transfers and settings ---------- */
 function renderTransfers() {
-  const live = queue.map(n => `<li class="rounded-xl bg-row px-4 py-3"><div class="flex items-center gap-3">${ic('file', 'size-[18px] text-mute')}<span class="min-w-0 flex-1"><span class="block truncate font-medium">${esc(n.name)}</span><span class="block truncate text-xs text-mute">${esc(chain(n.parent).map(x => x.name).join(' / '))} · ${size(n.mb)}</span></span><span class="flex shrink-0 flex-col items-end text-[13px]"><span data-up="${n.id}">${setUpText(n)}</span><span class="block text-xs text-mute tabular-nums" data-eta="${n.id}">${eta(n)}</span></span></div>${n.up === 'uploading' ? `<div class="mt-2.5 h-1 overflow-hidden rounded-full bg-line"><div data-bar="${n.id}" class="h-full origin-left rounded-full bg-accent" style="width:${n.pct}%"></div></div>` : ''}</li>`).join('');
-  const done = finished.map(n => `<li class="flex items-center gap-3 rounded-xl bg-row px-4 py-3">${ic('file', 'size-[18px] text-mute')}<span class="min-w-0 flex-1 truncate font-medium">${esc(n.name)}</span><span class="flex shrink-0 flex-col items-end text-[13px]">${setUpText(n)}<span class="text-xs text-mute">Safe to delete the original</span></span></li>`).join('');
-  $('main').innerHTML = head('Transfers', "Keep the original of anything here until it says On Google.") + `<div class="min-h-0 flex-1 overflow-auto pb-6">${live ? `<ul class="space-y-1">${live}</ul>` : `<p class="rounded-xl bg-row px-4 py-6 text-center text-mute">Nothing waiting to upload</p>`}${done ? `<h2 class="mt-7 mb-2 text-sm font-semibold">Finished</h2><ul class="space-y-1">${done}</ul>` : ''}</div>`;
+  const row = n => { const t = typeOf(n); return `<li><button data-go="${n.id}" title="Show in its folder" class="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left hover:bg-hover">${ic(t[1], 'text-3xl ' + t[2], 1)}<span class="min-w-0 flex-1"><span class="flex items-baseline justify-between gap-4"><span class="truncate font-medium">${esc(n.name)}</span><span class="shrink-0 text-mute tabular-nums" data-eta="${n.id}">${eta(n)}</span></span>${n.up === 'uploading' ? `<span class="my-1.5 block h-1.5 overflow-hidden rounded-full bg-line"><span data-bar="${n.id}" class="block h-full rounded-full bg-accent" style="width:${n.pct}%"></span></span>` : ''}<span class="block truncate text-xs text-mute">${esc(chain(n.parent).map(x => x.name).join(' / '))}, ${size(n.mb)}</span></span></button></li>`; };
+  const g = (t, d, a) => a.length ? `<section class="mb-7"><h2 class="px-3 text-[15px] font-semibold">${t}</h2><p class="mb-1.5 px-3 text-mute">${d}</p><ul>${a.map(row).join('')}</ul></section>` : '', u = queue.filter(n => n.up === 'uploading'), w = queue.filter(n => n.up === 'waiting'), top = $('tlist')?.scrollTop || 0;
+  $('main').innerHTML = queue.length + finished.length ? `<div id="tlist" class="min-h-0 flex-1 overflow-auto px-3 py-6"><div class="mx-auto max-w-2xl">${g('Uploading', 'Keep the originals until these finish.', u)}${g('Waiting', 'Only on this PC so far. Keep the originals.', w)}${g('On Google', 'It’s safe to delete the originals of these.', finished)}</div></div>` : note('cloud-check', 'No uploads waiting', 'Files you copy into a drive show here until they’re on Google.');
+  if ($('tlist')) $('tlist').scrollTop = top;
+  $('main').querySelectorAll('[data-go]').forEach(b => b.onclick = () => { const n = [...queue, ...finished].find(x => x.id == b.dataset.go); go('files', n.parent); choose([n]); reveal(n); });
 }
-const eta = n => n.up === 'uploading' ? time(n.mb * (1 - n.pct / 100) / 6) + ' left' : 'Only on this PC';
+const eta = n => n.up === 'uploading' ? `${Math.floor(n.pct)}%, ${left(n)} left` : n.up === 'waiting' ? 'Waiting' : 'Finished';
 function renderSettings() {
-  const sw = (id, t, s, on) => `<label class="flex items-center gap-4 px-4 py-3.5"><span class="flex-1"><span class="block font-medium">${t}</span><span class="text-xs text-mute">${s}</span></span><input type="checkbox" id="${id}" ${on ? 'checked' : ''} class="size-4 accent-accent"></label>`;
-  $('main').innerHTML = head('Settings', 'What belongs here has not been designed yet. Only the theme is real.') + `<div class="min-h-0 max-w-2xl flex-1 overflow-auto pb-6">
-    <fieldset class="flex flex-wrap items-center gap-5 rounded-xl bg-row px-4 py-3.5"><legend class="sr-only">Theme</legend><span class="flex-1 font-medium">Theme</span>${['system', 'light', 'dark'].map(t => `<label class="flex items-center gap-2 text-[13px] capitalize"><input type="radio" name="theme" value="${t}" ${theme === t ? 'checked' : ''} class="accent-accent">${t}</label>`).join('')}</fieldset>
-    <h2 class="mt-7 mb-2 text-sm font-semibold">Prototype controls</h2><div class="divide-y divide-line rounded-xl bg-row">
-    ${sw('p-off', 'Disconnect OneDrive', 'Shows what a drive that can’t be reached looks like', !drives[2].on)}${sw('p-slow', 'Open folders slowly', 'Shows the loading state', slow)}
-    <div class="flex items-center gap-4 px-4 py-3.5"><span class="flex-1"><span class="block font-medium">Add a sample upload</span><span class="text-xs text-mute">Adds a file to Documents that starts out waiting</span></span><button id="p-add" class="btn">Add</button></div></div></div>`;
+  const sw = (id, t, s, on) => `<label class="flex items-center gap-4 py-3"><span class="flex-1"><span class="block font-medium">${t}</span><span class="text-mute">${s}</span></span><input type="checkbox" id="${id}" ${on ? 'checked' : ''} class="size-4 accent-accent"></label>`;
+  $('main').innerHTML = `<div class="min-h-0 flex-1 overflow-auto px-6 py-6"><div class="mx-auto max-w-xl">
+    <fieldset class="flex flex-wrap items-center gap-3"><legend class="float-left mr-auto font-medium">Appearance</legend><div class="flex rounded-lg border border-line bg-raised p-0.5">${[['system', 'System'], ['light', 'Light'], ['dark', 'Dark']].map(([v, t]) => `<label class="rounded-md px-3 py-1.5 text-mute has-checked:bg-sel has-checked:text-ink has-focus-visible:outline-2 has-focus-visible:outline-accent"><input type="radio" name="theme" value="${v}" ${theme === v ? 'checked' : ''} class="sr-only">${t}</label>`).join('')}</div></fieldset>
+    <h2 class="mt-9 text-[15px] font-semibold">Prototype controls</h2><p class="mb-2 text-mute">For trying out states. These won’t be in the app.</p>
+    ${sw('p-off', 'Disconnect OneDrive', 'Shows a drive that can’t be reached', !drives[2].on)}${sw('p-slow', 'Open folders slowly', 'Shows the loading state', slow)}
+    <div class="flex items-center gap-4 py-3"><span class="flex-1"><span class="block font-medium">Add a sample upload</span><span class="text-mute">Puts a waiting file in Documents</span></span><button id="p-add" class="btn">Add file</button></div></div></div>`;
   document.querySelectorAll('[name=theme]').forEach(r => r.onchange = () => { theme = r.value; applyTheme(); });
-  $('p-off').onchange = e => { drives[2].on = !e.target.checked; renderSide(); }; $('p-slow').onchange = e => slow = e.target.checked;
-  $('p-add').onclick = () => { const p = drives[0].kids.find(k => k.name === 'Documents') || drives[0]; let i = 1; while (p.kids.some(k => k.name === `Sample ${i}.zip`)) i++; const n = F(`Sample ${i}.zip`, 40, 'waiting'); n.parent = p; p.kids.push(n); queue.push(n); renderSummary(); toast(`${n.name} added, waiting to upload`); };
+  $('p-off').onchange = e => { drives[2].on = !e.target.checked; renderChrome(); }; $('p-slow').onchange = e => slow = e.target.checked;
+  $('p-add').onclick = () => { const p = drives[0].kids.find(k => k.name === 'Documents') || drives[0]; let i = 1; while (p.kids.some(k => k.name === `Sample ${i}.zip`)) i++; const n = F(`Sample ${i}.zip`, 40, 'waiting'); n.parent = p; p.kids.push(n); queue.push(n); touch(); renderTray(); toast(`${n.name} is waiting to upload`); };
 }
-const mq = matchMedia('(prefers-color-scheme: dark)');
-const applyTheme = () => document.documentElement.dataset.theme = theme === 'system' ? (mq.matches ? 'dark' : 'light') : theme; mq.onchange = applyTheme;
+const mq = matchMedia('(prefers-color-scheme: dark)'), applyTheme = () => document.documentElement.dataset.theme = theme === 'system' ? (mq.matches ? 'dark' : 'light') : theme; mq.onchange = applyTheme;
 
 /* ---------- context menu ---------- */
-const menu = $('menu'); let mAt = null, open = '';
-function showMenu(n, x, y) { mAt = { n, x, y }; open = ''; drawMenu(); menu.querySelector('button').focus(); }
-function hideMenu(refocus) { if (!mAt) return; mAt = null; menu.classList.add('hidden'); refocus && $('scroll')?.focus(); }
+const menu = $('menu'); let at = null, sub = '';
+function showMenu(x, y) { at = { x, y, ns: [...sel] }; sub = ''; drawMenu(); menu.querySelector('button').focus({ focusVisible: false }); }
+function hideMenu(back) { if (!at) return; at = null; menu.classList.add('hidden'); back && $('scroll')?.focus({ focusVisible: false }); }
 function drawMenu() {
-  const { n, x, y } = mAt, od = root(n).kind === 'onedrive', hr = '<div class="mx-2 my-1.5 h-px bg-line"></div>';
-  const it = (a, i, t, r = '', c = '') => `<button role="menuitem" class="mi ${c}" data-a="${a}">${ic(i, 'size-4')}<span class="flex-1">${t}</span>${r}</button>`, key = k => `<span class="text-xs opacity-65">${k}</span>`;
-  const arrow = o => ic('chev', 'size-3.5 ' + (o ? 'rotate-90' : '')), sub = h => `<div class="ml-5 border-l border-line pl-2">${h}</div>`;
-  menu.innerHTML = `<div class="flex">${it('download', 'down', 'Download to Desktop')}<button role="menuitem" class="mi w-auto!" data-a="x-dl" aria-label="More download options" aria-expanded="${open === 'dl'}">${arrow(open === 'dl')}</button></div>`
-    + (open === 'dl' ? sub(it('choose', 'folder', 'Choose folder…')) : '') + it('code', 'code', 'Open with VS Code') + it('files', 'folder', 'Open with Files') + hr
-    + `<button role="menuitem" class="mi" data-a="x-pol" aria-expanded="${open === 'pol'}">${ic('policy', 'size-4')}<span class="flex-1">Policy</span>${arrow(open === 'pol')}</button>`
-    + (open === 'pol' ? sub(Object.entries(POL).map(([k, p]) => { const no = od && (k === 'thirty' || k === 'cloud'); return `<button role="menuitemradio" aria-checked="${n.policy === k}" class="mi" data-a="p-${k}" ${no ? 'disabled' : ''}>${ic(p[2], 'size-4')}<span class="flex-1">${p[0]}</span>${n.policy === k ? ic('check', 'size-4') : ''}</button>`; }).join('') + (od ? '<p class="px-3 py-1.5 text-xs text-mute">SKDrive can’t confirm OneDrive uploads yet, so it won’t clear these files from this PC.</p>' : '')) : '')
-    + hr + it('rename', 'pen', 'Rename', key('F2')) + it('delete', 'bin', 'Delete', key('Del'), 'text-red-700 dark:text-red-300');
-  menu.classList.remove('hidden');
-  menu.style.left = Math.max(8, Math.min(x, innerWidth - menu.offsetWidth - 8)) + 'px'; menu.style.top = Math.max(8, Math.min(y, innerHeight - menu.offsetHeight - 8)) + 'px';
+  const { ns, x, y } = at, one = ns.length === 1 && ns[0], od = root(cur).kind === 'onedrive', hr = '<div class="mx-2 my-1.5 h-px bg-line"></div>', mb = ns.reduce((s, n) => s + mbOf(n), 0);
+  const it = (a, i, t, r = '', c = '') => `<button role="menuitem" class="mi ${c}" data-a="${a}">${ic(i, 'text-lg ' + (c ? '' : 'text-mute'))}<span class="flex-1">${t}</span>${r && `<span class="text-xs opacity-70">${r}</span>`}</button>`, ex = (k, h) => sub === k ? `<div class="ml-4 border-l border-line pl-1.5">${h()}</div>` : '';
+  const car = k => ic(sub === k ? 'caret-down' : 'caret-right', 'text-xs text-mute');
+  menu.innerHTML = (one ? it('open', one.dir ? 'folder-open' : 'arrow-square-out', 'Open', 'Enter') : '') + `<div class="flex">${it('download', 'download-simple', 'Download to Desktop')}<button role="menuitem" class="mi w-auto!" data-x="dl" aria-label="Download somewhere else" aria-expanded="${sub === 'dl'}">${car('dl')}</button></div>` + ex('dl', () => it('choose', 'folder-plus', 'Choose folder…'))
+    + (one ? it('code', 'code', 'Open with VS Code') + it('files', 'folder-open', 'Open with Files') : '') + hr
+    + `<button role="menuitem" class="mi" data-x="pol" aria-expanded="${sub === 'pol'}">${ic('hard-drives', 'text-lg text-mute')}<span class="flex-1">Policy</span>${car('pol')}</button>`
+    + ex('pol', () => Object.entries(POL).map(([k, p]) => `<button role="menuitemradio" aria-checked="${ns.every(n => n.policy === k)}" class="mi" data-a="p-${k}" ${od && (k === 'thirty' || k === 'cloud') ? 'disabled title="SKDrive can’t confirm OneDrive uploads yet"' : ''}><span class="flex-1">${p[0]}${k === 'cloud' ? `<span class="block text-xs text-mute">Opening it again takes ${time(mb / 36)}</span>` : ''}</span>${ns.every(n => n.policy === k) ? ic('check', 'text-accent') : ''}</button>`).join(''))
+    + hr + (one ? it('rename', 'pencil-simple', 'Rename', 'F2') : '') + it('delete', 'trash', one ? 'Delete' : `Delete ${plural(ns.length, 'item')}`, 'Del', 'text-bad');
+  menu.classList.remove('hidden'); menu.style.left = Math.max(8, Math.min(x, innerWidth - menu.offsetWidth - 8)) + 'px'; menu.style.top = Math.max(8, Math.min(y, innerHeight - menu.offsetHeight - 8)) + 'px';
 }
+const toggleSub = k => { sub = sub === k ? '' : k; drawMenu(); menu.querySelector(`[data-x="${k}"]`).focus({ focusVisible: false }); };
 menu.oncontextmenu = e => e.preventDefault();
-menu.onclick = e => {
-  const b = e.target.closest('[data-a]'); if (!b || b.disabled) return; const a = b.dataset.a, n = mAt.n;
-  if (a[1] === '-' && a[0] === 'x') { const w = a.slice(2); open = open === w ? '' : w; drawMenu(); menu.querySelector(`[data-a="${a}"]`).focus(); return; }
-  hideMenu(true);
-  if (a[1] === '-' && a[0] === 'p') setPolicy(n, a.slice(2));
-  else ({ download: () => download(n, 'Desktop'), choose: () => toast('The system folder picker would open here'), code: () => fetchThen(n, 'VS Code'), files: () => toast(n.dir ? `Files would open ${n.name}` : `Files would open ${n.parent.name} with ${n.name} selected`), rename: () => rename(n), delete: () => del(n) })[a]();
-};
+menu.onclick = e => { const b = e.target.closest('button'); if (!b || b.disabled) return; if (b.dataset.x) return toggleSub(b.dataset.x); const ns = at.ns; hideMenu(true); act(b.dataset.a, ns); };
 menu.onkeydown = e => {
-  const L = [...menu.querySelectorAll('button:not(:disabled)')], i = L.indexOf(document.activeElement), a = L[i]?.dataset.a;
+  const L = [...menu.querySelectorAll('button:not(:disabled)')], i = L.indexOf(document.activeElement), b = L[i];
   if (e.key === 'ArrowDown') L[(i + 1) % L.length].focus(); else if (e.key === 'ArrowUp') L[(i - 1 + L.length) % L.length].focus(); else if (e.key === 'Home') L[0].focus(); else if (e.key === 'End') L.at(-1).focus();
-  else if (e.key === 'ArrowRight' && (a === 'x-pol' && open !== 'pol' || a === 'x-dl' && open !== 'dl')) L[i].click(); else if (e.key === 'ArrowRight' && a === 'download') L[i + 1].focus();
-  else if (e.key === 'ArrowLeft' && open) { const w = open; open = ''; drawMenu(); menu.querySelector(`[data-a="x-${w}"]`).focus(); }
+  else if (e.key === 'ArrowRight' && b?.dataset.x && sub !== b.dataset.x) toggleSub(b.dataset.x); else if (e.key === 'ArrowRight' && b?.dataset.a === 'download') L[i + 1].focus(); else if (e.key === 'ArrowLeft' && sub) toggleSub(sub);
   else if (e.key === 'Escape' || e.key === 'Tab') hideMenu(true); else return; e.preventDefault(); e.stopPropagation();
 };
-addEventListener('pointerdown', e => mAt && !menu.contains(e.target) && hideMenu()); addEventListener('resize', () => { hideMenu(); drawRows(); });
+addEventListener('pointerdown', e => at && !menu.contains(e.target) && hideMenu()); addEventListener('resize', () => { hideMenu(); drawRows(); });
 
 /* ---------- actions ---------- */
-function ask({ title, body, ok, danger, input, check, run }) {
-  const d = $('dlg');
-  d.innerHTML = `<form><h2 class="mb-2 text-base font-semibold break-words" id="dt">${title}</h2><div class="space-y-2 text-[13px] text-mute">${body}</div>${input !== undefined ? `<input id="di" aria-label="New name" value="${esc(input)}" class="mt-4 w-full rounded-lg border border-line bg-bg px-3 py-2 text-ink outline-none focus:border-accent"><p id="de" role="alert" class="mt-1.5 min-h-5 text-xs text-red-700 dark:text-red-300"></p>` : ''}
-    <div class="mt-5 flex justify-end gap-2"><button type="button" id="dc" class="btn">Cancel</button><button class="btn border-transparent! text-white ${danger ? 'bg-red-600 hover:bg-red-700' : 'bg-blue-600 hover:bg-blue-700'}">${ok}</button></div></form>`;
-  d.setAttribute('aria-labelledby', 'dt'); d.showModal(); d.onclose = () => $('scroll')?.focus();
-  $('dc').onclick = () => d.close(); if (danger) $('dc').focus();
-  if (input !== undefined) { const dot = input.lastIndexOf('.'); $('di').focus(); $('di').setSelectionRange(0, dot > 0 ? dot : input.length); $('di').oninput = () => $('de').textContent = ''; }
-  d.querySelector('form').onsubmit = e => { e.preventDefault(); const v = $('di')?.value.trim(), bad = check?.(v); if (bad) return $('de').textContent = bad; d.close(); run(v); };
+const many = ns => ns.length === 1 ? ns[0].name : plural(ns.length, 'item');
+function act(a, ns) {
+  const n = ns[0]; if (a.startsWith('p-')) return setPolicy(ns, a.slice(2));
+  ({ open: () => open1(n), download: () => progress(`Downloading ${many(ns)}`, `${many(ns)} saved to Desktop`), choose: () => toast('The system folder picker opens here'), code: () => fetchThen(n, 'VS Code'), files: () => toast(n.dir ? `Files opens ${n.name}` : `Files opens ${n.parent.name} with ${n.name} selected`), rename: () => rename(n), delete: () => del(ns) })[a]();
 }
-function rename(n) { ask({ title: 'Rename', body: '', ok: 'Rename', input: n.name, check: v => !v ? 'Enter a name' : v.includes('/') ? 'A name can’t contain /' : n.parent.kids.some(k => k !== n && k.name === v) ? `“${v}” already exists in this folder` : '', run: v => { if (v === n.name) return; const o = n.name; n.name = v; render(); sel = n; pick(n); $('scroll')?.focus(); toast(`Renamed ${o} to ${v}`); } }); }
-function del(n) {
-  const u = upOf(n), c = chain(n), shared = c.some(x => x.shared), where = root(n).kind === 'google' ? 'Google Drive' : 'OneDrive', p = [`This removes it from ${where}, not only from this PC.`];
-  if (u === 'waiting' || u === 'uploading') p.push(n.dir ? '<strong class="text-amber-700 dark:text-amber-300">Something inside has not finished uploading. This PC may have the only copy.</strong>' : '<strong class="text-amber-700 dark:text-amber-300">It has not finished uploading. This PC may have the only copy.</strong>');
-  if (u === 'unknown') p.push('SKDrive doesn’t know whether it finished uploading.');
-  if (shared) p.push('<strong class="text-amber-700 dark:text-amber-300">This folder is shared. Everyone who uses it loses this too.</strong>'); else if (where === 'OneDrive') p.push('SKDrive can’t tell whether other people can see this.');
-  ask({ title: `Delete “${esc(n.name)}”?`, body: p.map(x => `<p>${x}</p>`).join(''), ok: 'Delete', danger: true, run: () => { n.parent.kids.splice(n.parent.kids.indexOf(n), 1); queue = queue.filter(alive); finished = finished.filter(alive); sel = null; render(); $('scroll')?.focus(); toast(`Deleted ${n.name}`); } });
+const open1 = n => n.dir ? (n !== cur && go('files', n), $('scroll')?.focus({ focusVisible: false })) : openFile(n);
+function fetchThen(n, app) {
+  if (n.op) return; const say = s => { n.op = s; document.querySelectorAll(`[data-up="${n.id}"]`).forEach(e => e.innerHTML = cell(n)); }, name = n.name;
+  const open = () => { say('Opening'); setTimeout(() => { say(''); toast(`${name} opened in ${app} (simulated)`); }, 700); };
+  if (!chain(n).some(x => x.policy === 'cloud')) return open();
+  let p = 0; say('Downloading 0%'); const i = setInterval(() => { p += 9; if (p < 100) return say(`Downloading ${p}%`); clearInterval(i); open(); }, 150);
 }
-function setPolicy(n, k) {
-  const apply = () => { n.policy = k; drawRows(); const pend = ['waiting', 'uploading'].includes(upOf(n)); toast(k === 'cloud' && upOf(n) !== 'done' ? `Saved. ${n.name} stays on this PC until ${pend ? 'its upload finishes' : 'its upload is confirmed'}` : `${n.name}: ${POL[k][0]}`); };
-  if (k !== 'cloud' || n.policy === 'cloud') return apply();
-  ask({ title: `Keep “${esc(n.name)}” in the cloud only?`, body: `<p>Its copy on this PC is cleared once the upload is confirmed. Opening it again means downloading ${size(mbOf(n))}, which takes ${about(mbOf(n) / 36)}.</p>`, ok: 'Cloud Only', run: apply });
+const openFile = n => fetchThen(n, typeOf(n)[4]);
+function setPolicy(ns, k) {
+  const old = ns.map(n => n.policy); if (old.every(p => p === k)) return; ns.forEach(n => n.policy = k); const done = () => { touch(); drawRows(); renderPanel(); }; done();
+  const s = ns.map(status), wait = k === 'cloud' && s.some(x => x.up + x.wait + x.unk);
+  toast(wait ? `Cloud only is saved. Copies stay on this PC until Google has them` : `${many(ns)}: ${POL[k][1]}`, () => { ns.forEach((n, i) => n.policy = old[i]); done(); });
 }
-function progress(t, end) { const e = toast(t + '… 0%', true); let p = 0; const i = setInterval(() => { p += 12; if (p < 100) return e.querySelector('span').textContent = `${t}… ${p}%`; clearInterval(i); e.remove(); toast(end); }, 160); }
-const download = (n, to) => progress(`Downloading ${n.name}`, `${n.name} is on your ${to}`);
-const fetchThen = (n, app) => n.policy === 'cloud' ? progress(`Downloading ${n.name}`, `${app} would open ${n.name}`) : toast(`${app} would open ${n.name}`);
-const openFile = n => fetchThen(n, 'Its default app');
-function toast(t, stay) { const e = document.createElement('div'); e.className = 'rounded-xl border border-line bg-pop px-4 py-3 text-[13px] shadow-xl shadow-black/20'; e.innerHTML = `<span class="break-words">${esc(t)}</span>`; $('toasts').append(e); while ($('toasts').children.length > 4) $('toasts').firstChild.remove(); stay || setTimeout(() => e.remove(), 4500); return e; }
+function rename(n) {
+  if (!list().includes(n)) return; choose([n]); reveal(n); drawRows(); const s = $('row-' + n.id).querySelector('[data-name]'), dot = n.dir ? -1 : n.name.lastIndexOf('.'); editing = n;
+  s.outerHTML = `<span class="relative min-w-0 flex-1"><input id="ren" aria-label="New name" aria-describedby="rerr" value="${esc(n.name)}" class="w-full rounded-md border border-accent bg-bg px-2 py-1 outline-none select-text"><span id="rerr" role="alert" class="absolute top-full left-0 z-10 mt-1 hidden rounded-md bg-[#bd2a35] px-2 py-1 text-xs whitespace-nowrap text-white"></span></span>`;
+  const i = $('ren'); i.focus(); i.setSelectionRange(0, dot > 0 ? dot : n.name.length); i.oninput = () => $('rerr').classList.add('hidden');
+  i.onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter') endRename(true); if (e.key === 'Escape') endRename(false); }; i.onblur = () => editing && endRename(true, true);
+}
+function endRename(save, blur) {
+  const n = editing, v = $('ren')?.value.trim(), bad = !v ? 'Enter a name' : v.includes('/') ? 'A name can’t contain /' : n.parent.kids.some(k => k !== n && k.name === v) ? `“${v}” already exists here` : '';
+  if (save && bad && !blur) { $('rerr').textContent = bad; $('rerr').classList.remove('hidden'); return; }
+  editing = null; const o = n.name;
+  if (save && !bad && v !== o) { const set = x => { n.name = x; touch(); drawRows(); reveal(n); renderPanel(); }; set(v); toast(`Renamed to ${v}`, () => set(o)); } else { drawRows(); if (save && bad) toast(`Not renamed. ${bad}`); }
+  if (!blur) $('scroll')?.focus({ focusVisible: false });
+}
+function del(ns) {
+  const s = ns.map(status).reduce((a, b) => ({ p: a.p + b.up + b.wait, u: a.u + b.unk }), { p: 0, u: 0 }), one = ns.length === 1, od = root(cur).kind === 'onedrive', shared = ns.some(n => chain(n).some(x => x.shared));
+  const w = []; if (s.p) w.push(one && !ns[0].dir ? 'It hasn’t finished uploading, so this PC may have the only copy.' : `${plural(s.p, 'file')} inside ${s.p === 1 ? 'hasn’t' : 'haven’t'} finished uploading. This PC may have the only copy.`);
+  if (shared) w.push('It’s shared. Everyone who uses it loses it too.'); const d = $('dlg');
+  d.innerHTML = `<h2 id="dt" class="text-[15px] font-semibold break-words">Delete ${one ? esc(ns[0].name) : plural(ns.length, 'item')}?</h2><p class="mt-1.5 text-mute">This deletes ${one ? 'it' : 'them'} from ${od ? 'OneDrive' : 'Google Drive'}, not only from this PC.${s.u && !s.p ? ' SKDrive can’t confirm the upload finished.' : ''}${od ? ' It also can’t tell whether other people can see this.' : ''}</p>${w.map(x => `<p class="mt-3 flex gap-2.5 text-warn">${ic('warning', 'mt-px text-lg', 1)}${x}</p>`).join('')}<div class="mt-5 flex justify-end gap-2"><button id="dc" class="btn">Cancel</button><button id="dk" class="btn btn-bad">Delete</button></div>`;
+  d.showModal(); $('dc').focus(); d.onclose = () => $('scroll')?.focus({ focusVisible: false }); $('dc').onclick = () => d.close();
+  $('dk').onclick = () => { ns.forEach(n => n.parent.kids.splice(n.parent.kids.indexOf(n), 1)); queue = queue.filter(alive); finished = finished.filter(alive); touch(); d.close(); if (!alive(cur)) return go('files', root(cur)); sel.clear(); cursor = null; render(); toast(`Deleted ${many(ns)}`); };
+}
+function toast(t, undo, stay) {
+  const e = document.createElement('div'); e.className = 'pointer-events-auto flex max-w-full items-center gap-4 rounded-lg border border-line bg-raised px-4 py-2.5 shadow-lg shadow-black/25'; e.innerHTML = `<span class="min-w-0 break-words tabular-nums">${esc(t)}</span>${undo ? '<button class="shrink-0 rounded font-semibold text-accent hover:underline">Undo</button>' : ''}`;
+  if (undo) e.querySelector('button').onclick = () => { undo(); e.remove(); }; $('toasts').append(e); while ($('toasts').children.length > 2) $('toasts').firstChild.remove(); stay || setTimeout(() => e.remove(), undo ? 7000 : 4500); return e;
+}
+function progress(t, end) { const e = toast(t, null, true); let p = 0; const i = setInterval(() => { p += 12; if (p < 100) return e.querySelector('span').textContent = `${t}, ${p}%`; clearInterval(i); e.remove(); toast(end); }, 160); }
 
 /* ---------- simulated uploads: faster than real ones ---------- */
 setInterval(() => {
-  let changed = false;
-  if (queue.length && !queue.some(n => n.up === 'uploading')) { queue[0].up = 'uploading'; changed = true; }
-  for (const n of queue.filter(n => n.up === 'uploading')) { n.pct += Math.max(.35, Math.min(4, 60 / n.mb)); if (n.pct >= 100) { n.pct = 100; n.up = 'done'; finished.unshift(n); changed = true; toast(`${n.name} is on Google. It’s safe to delete the original.`); } }
-  queue = queue.filter(n => n.up !== 'done');
-  if (changed) { renderSummary(); view === 'transfers' ? renderTransfers() : view === 'files' && drawRows(); }
-  else for (const n of queue) { document.querySelectorAll(`[data-up="${n.id}"]`).forEach(e => e.innerHTML = setUpText(n)); const b = document.querySelector(`[data-bar="${n.id}"]`), t = document.querySelector(`[data-eta="${n.id}"]`); if (b) b.style.width = n.pct + '%'; if (t) t.textContent = eta(n); }
+  let changed = false; if (queue.length && !queue.some(n => n.up === 'uploading')) { queue[0].up = 'uploading'; changed = true; }
+  if (!queue.length) return;
+  for (const n of queue) if (n.up === 'uploading' && (n.pct += Math.max(.35, Math.min(4, 60 / n.mb))) >= 100) { n.pct = 100; n.up = 'done'; finished.unshift(n); changed = true; toast(`${n.name} is on Google. It’s safe to delete the original`); }
+  queue = queue.filter(n => n.up !== 'done'); renderTray(); if (changed) touch();
+  if (view === 'transfers') { if (changed) renderTransfers(); else for (const n of queue) { const b = document.querySelector(`[data-bar="${n.id}"]`), t = document.querySelector(`[data-eta="${n.id}"]`); if (b) b.style.width = n.pct + '%'; if (t) t.textContent = eta(n); } }
+  if (view === 'files') { document.querySelectorAll('[data-up]').forEach(e => { const n = cur.kids.find(k => k.id == e.dataset.up); if (n && (n.up === 'uploading' || changed)) e.innerHTML = cell(n); }); const p = $('pstatus'); if (p && panel) p.innerHTML = statusBox(sel.size ? [...sel] : [cur]); }
 }, 500);
 applyTheme(); render();
 </script>

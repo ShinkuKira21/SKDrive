@@ -5,7 +5,7 @@ for their approval. The mockups used sample data, so nothing here has been tried
 drive.
 
 A clickable [prototype](prototype/index.html) shows it with sample data. It needs the internet to
-load Tailwind CSS. It changes no real files, and where it differs from this document, this
+load Tailwind CSS and its icons. It changes no real files, and where it differs from this document, this
 document is right.
 
 This design covers the window: its layout, browsing, the right-click menu and how a storage
@@ -15,44 +15,39 @@ and what the upload states mean belongs to [Upload status](../upload-status/desi
 ## Layout
 
 ```
-+----------------+--------------------------------------------------+
-| SKDrive        | <- -> ^   Drive / Folder        [ Search folder ] |
-|                +--------------------------------------------------+
-| CLOUD DRIVES   | Folder                                   3 items |
-|  Drive A     * |                                                  |
-|  Drive B     * | NAME        SIZE   MODIFIED  UPLOAD     POLICY   |
-|                | Folder      -      Today     On Google  [badge]  |
-| WORKSPACE      | File        5 KB   Today     Waiting    [badge]  |
-|  Transfers     |                                                  |
-|  Settings      |                                                  |
-|                |                                                  |
-| [connection]   |                                                  |
-+----------------+--------------------------------------------------+
-|                | Drive / Folder                    upload summary |
-+----------------+--------------------------------------------------+
++----------------+------------------------------------+----------------+
+| SKDrive        | <- -> ^  Drive > Folder  [ Search ] [details]      |
+|                +------------------------------------+----------------+
+|  Drive A       | Name      Upload    Storage  Size  | File name      |
+|  Drive B       | Folder    2 not on Google  ...     | [Open] ...     |
+|                | File      On Google        ...     |                |
+|                |                                    | Upload status  |
+| [transfers]    |                                    | Where to keep  |
+|  Settings      |                                    | Open with      |
++----------------+------------------------------------+----------------+
 ```
 
 | Part | Behaviour |
 | --- | --- |
-| Cloud drives | One row per mounted drive, found by the engine, never a fixed list. Choosing one opens its top folder. |
-| Connection dot | Green only when the engine has checked that the mount answers. Otherwise it says disconnected or unknown, in words as well as colour. It says nothing about uploads. |
-| Transfers | Everything waiting or uploading, across all drives. |
-| Settings | Opens settings. Its contents are not designed yet. |
-| Connection card | Sums up the drives, and names any that is not connected. |
+| Drives | One row per mounted drive, found by the engine, never a fixed list. Choosing one opens its top folder. A drive that doesn't answer says Disconnected. A working one says nothing. |
+| Transfers | A box that is always visible, with how many files are not on Google yet and their progress. It opens the full list: uploading, waiting and finished. |
+| Settings | Opens settings. Only the theme is designed so far. |
 | Back, forward, up | Back and forward follow the history. Up opens the parent folder. |
 | Path | Each part opens that folder. |
 | Search | Filters the open folder by name. It does not search inside other folders. |
-| Status bar | The current place on the left, and what is still waiting or uploading on the right. |
+| Details | Everything about the selection, or about the open folder when nothing is selected. It can be hidden. |
 
-The mockups are dark: a charcoal and blue background, rounded rows and coloured badges. The
-window also needs a light theme, and follows the system setting. In a narrow window the
-sidebar shrinks to icons.
+The window has a dark and a light theme, and follows the system setting. In a narrow window
+the sidebar shrinks to icons, and the details panel opens over the list.
 
 ## Browsing
 
-- One click opens a folder, and one click selects a file.
-- Double-clicking a file, or pressing Enter on it, opens it in its default app. A file that is
-  not on this PC downloads first, and the window shows that it is downloading.
+- One click selects, and a double-click opens, for files and folders alike. The mockups opened
+  folders with one click. That was changed because it left no simple way to select a folder.
+- A file opens in its default app. A file that is not on this PC downloads first, with the
+  progress shown on its row.
+- Several items can be selected with their checkboxes, Ctrl, Shift or Ctrl+A.
+- Clicking a column heading sorts by it.
 - Folders come before files.
 - Listing a folder never downloads the files in it.
 - Only the visible rows are drawn, so a folder of 10,000 files stays smooth.
@@ -66,13 +61,26 @@ SKDrive exists: without it, a file still waiting on this PC looks the same as on
 
 - For Google Drive, it shows Waiting, Uploading, On Google or Unknown, exactly as
   [Upload status](../upload-status/design-upload-status.md) defines them.
-- A folder shows the least safe state of anything known inside it.
-- The policy badge never stands in for the upload state. "Always on system" says where a file
+- A folder says how many files inside it are not on Google yet. With none, it shows the least
+  safe state of anything known inside it.
+- Only files that still need care stand out in colour. On Google is quiet.
+- The storage column never stands in for the upload state. "Always on system" says where a file
   is kept, not that Google has it.
+
+## Details panel
+
+The panel puts the common jobs one click away, so nothing depends on finding the right-click
+menu:
+
+- the upload status in a sentence, ending with whether the original is safe to delete
+- the storage choices, each with a line saying what it does
+- Open, Download, Rename, Delete, Open with Files and Open with VS Code
+- a note when the item is shared
 
 ## Right-click menu
 
-Right-clicking a row selects it and opens the menu, which always fits inside the window.
+Right-clicking a row selects it and opens the menu, which always fits inside the window. The
+button at the end of each row opens the same menu.
 
 | Action | Behaviour |
 | --- | --- |
@@ -80,7 +88,7 @@ Right-clicking a row selects it and opens the menu, which always fits inside the
 | Open with VS Code | Opens the file or folder. Shown only when VS Code is installed. A file that is not on this PC downloads as it opens, and saving it starts an upload. |
 | Open with Files | Opens a folder in the system's file explorer, or opens the folder a file is in with that file selected. The menu shows the name of the default file explorer, such as Files (Nautilus) on GNOME, or "File Explorer" when the name can't be read. Not available while the drive is disconnected. |
 | Policy | The choices below, with a tick on the current one. |
-| Rename (F2) | Refuses a name already used in that folder. |
+| Rename (F2) | Edits the name in the list. Refuses a name already used in that folder. |
 | Delete (Del) | Always asks first. |
 
 Changes made in the file explorer skip SKDrive's own questions, such as the one before Delete.
@@ -93,12 +101,12 @@ says they lose the file too. When SKDrive can't tell whether a folder is shared,
 
 ## Policy choices
 
-| In the menu | Badge | Meaning |
+| In the menu | In the list | Meaning |
 | --- | --- | --- |
 | Keep on System Always | Always on system | Stays on this PC and opens without the internet |
 | Keep for 30 days on system | Keep for 30 days | Stays on this PC until it has not been opened for 30 days, then becomes Cloud only |
 | Cloud Only | Cloud only | Not kept on this PC, and downloads when opened |
-| Automatic | None | SKDrive decides. This is how everything starts, until someone chooses |
+| Automatic | Automatic | SKDrive decides. This is how everything starts, until someone chooses |
 
 The mockups leave Automatic out. The maintainer decided on 25 December 2026 to keep it
 alongside Keep for 30 days. Choosing it in the menu undoes an earlier choice.
@@ -109,8 +117,10 @@ alongside Keep for 30 days. Choosing it in the menu undoes an earlier choice.
   file stays.
 - rclone's buffer can't keep these files, because it clears uploaded files when it needs the
   space. They need a place of their own.
-- A badge changes when the choice has been saved, not when it is clicked.
-- Choosing Cloud Only shows how long downloading again would take, before it is applied.
+- The list changes when the choice has been saved, not when it is clicked.
+- Cloud Only always shows how long downloading again would take, so it is seen before it is
+  chosen.
+- A choice and a rename can be undone from the message that confirms them.
 - Nothing is cleared from this PC until rclone has recorded a finished upload, whichever
   choice is made and however old the file is.
 
@@ -118,8 +128,8 @@ alongside Keep for 30 days. Choosing it in the menu undoes an earlier choice.
 
 - A message says something is done only when the engine confirms it. Until then it says what
   is still happening.
-- Every action works from the keyboard: arrows and Enter in the list, the Menu key for the
-  menu, and Escape to close. A dialog keeps the focus until it is closed.
+- Every action works from the keyboard: arrows, Space and Enter in the list, the Menu key for
+  the menu, and Escape to close. A dialog keeps the focus until it is closed.
 - State is always written in words, never shown by colour alone.
 
 ## First version
@@ -130,7 +140,7 @@ version, OneDrive included. The queue is not part of it.
 The parts still depend on each other, so they are built in this order and released together:
 
 1. The upload-status engine, which everything else relies on.
-2. The layout, browsing, the upload column and Transfers.
+2. The layout, browsing, the upload column, the details panel and Transfers.
 3. Open with Files, Open with VS Code, Download, Rename and Delete.
 4. The Policy menu, once [Keep choices](../keep-choices/design-keep-choices.md) is designed and
    approved. It is the largest part still undesigned.
