@@ -1,8 +1,8 @@
 # Interface
 
-**Status:** Proposed. It comes from the maintainer's mockups of 25 December 2026. The maintainer
-is happy with the prototype's look and behaviour. This document is still waiting for approval.
-The prototype uses sample data, so nothing here has been tried against a real drive.
+**Status:** Approved by the maintainer on 25 December 2026, with its prototype. It comes from
+their mockups of the same day. The prototype uses sample data, so nothing here has been tried
+against a real drive.
 
 A clickable [prototype](prototype/index.html) shows it with sample data. It needs the internet to
 load Tailwind CSS and its icons. It changes no real files, and where it differs from this document, this
@@ -165,9 +165,8 @@ The parts still depend on each other, so they are built in this order and releas
 The [file safety rules](../../philosophies/philosophy-file-safety.md), above all rules 1, 2
 and 4.
 
-Source: the maintainer's mockups, 25 December 2026. Decisions already approved: CJB knowledge
-`db0bff35-bfc6-40e7-b681-0370d28d895d`, revision 1. The prototype notes on CJB are drafts that
-have not been approved, so they are not cited as fact.
+Source: the maintainer's mockups, 25 December 2026, and CJB knowledge
+`db0bff35-bfc6-40e7-b681-0370d28d895d`, revision 4.
 
 ---
 
