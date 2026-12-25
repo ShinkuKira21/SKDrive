@@ -1,0 +1,121 @@
+//! Ties it together: scan a mount's buffer, work out what finished, and save before saying so.
+use crate::{
+    buffer::{self, Scan},
+    mounts::Mount,
+    tracker::{Finished, Tracker},
+};
+use std::{
+    io,
+    path::PathBuf,
+    time::{Instant, SystemTime, UNIX_EPOCH},
+};
+
+pub struct Engine {
+    state: PathBuf,
+    tracker: Tracker,
+}
+
+#[derive(Debug)]
+pub struct Update {
+    /// Every file in the mount's buffer.
+    pub files: Scan,
+    /// What has just finished. Each is reported once.
+    pub finished: Vec<Finished>,
+}
+
+impl Engine {
+    /// Opens the saved state, creating its folder if needed. The second value is where damaged
+    /// state was moved to (rule 9): tell the user, because files waiting earlier are forgotten.
+    pub fn open(state: PathBuf) -> io::Result<(Self, Option<PathBuf>)> {
+        if let Some(dir) = state.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        let loaded = Tracker::load(&state)?;
+        Ok((Self { state, tracker: loaded.tracker }, loaded.damaged))
+    }
+
+    /// Looks at one mount. Call it for each mount every few seconds.
+    ///
+    /// On an error nothing is forgotten, and the next call tries again.
+    pub fn poll(&mut self, mount: &Mount) -> io::Result<Update> {
+        let files = match buffer::scan(&mount.meta_root) {
+            // Nothing has been buffered yet.
+            Err(e) if e.kind() == io::ErrorKind::NotFound && !self.tracker.follows_any(&mount.id) => Scan::new(),
+            scan => scan?,
+        };
+        let at = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
+        let mut next = self.tracker.clone();
+        let (finished, changed) = next.update(&mount.id, &files, Instant::now(), at);
+        if changed {
+            // If this fails, the old state stays and the same files are reported next time.
+            next.save(&self.state)?;
+        }
+        self.tracker = next;
+        Ok(Update { files, finished })
+    }
+
+    /// The last 200 files that finished, newest first.
+    pub fn history(&self) -> impl Iterator<Item = &Finished> {
+        self.tracker.history()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tracker::{Outcome, SETTLE};
+    use std::{fs, thread};
+
+    const WAITING: &str = r#"{"Size":5,"Dirty":true,"Fingerprint":""}"#;
+    const UPLOADED: &str = r#"{"Size":5,"Dirty":false,"Fingerprint":"5,x"}"#;
+
+    fn setup() -> (tempfile::TempDir, Mount) {
+        let d = tempfile::tempdir().unwrap();
+        let m = Mount { id: "p".into(), label: "P".into(), path: "/none".into(), meta_root: d.path().join("meta") };
+        (d, m)
+    }
+
+    #[test]
+    fn nothing_buffered_yet_is_fine() {
+        let (d, m) = setup();
+        let (mut e, _) = Engine::open(d.path().join("state/s.json")).unwrap();
+        assert!(e.poll(&m).unwrap().files.is_empty());
+    }
+
+    #[test]
+    fn rule_7_a_missing_buffer_forgets_nothing() {
+        let (d, m) = setup();
+        let away = d.path().join("away");
+        fs::create_dir(&m.meta_root).unwrap();
+        fs::write(m.meta_root.join("a"), WAITING).unwrap();
+        let (mut e, _) = Engine::open(d.path().join("s.json")).unwrap();
+        e.poll(&m).unwrap();
+        fs::rename(&m.meta_root, &away).unwrap();
+        assert!(e.poll(&m).is_err());
+        // Still followed after a restart, too.
+        let (mut e, _) = Engine::open(d.path().join("s.json")).unwrap();
+        assert!(e.poll(&m).is_err());
+        fs::rename(&away, &m.meta_root).unwrap();
+        fs::write(m.meta_root.join("a"), UPLOADED).unwrap();
+        assert!(e.poll(&m).unwrap().finished.is_empty());
+        thread::sleep(SETTLE);
+        assert_eq!(e.poll(&m).unwrap().finished[0].outcome, Outcome::OnGoogle);
+        assert!(e.poll(&m).unwrap().finished.is_empty());
+        assert_eq!(e.history().count(), 1);
+    }
+
+    #[test]
+    fn a_failed_save_reports_it_again_next_time() {
+        let (d, m) = setup();
+        fs::create_dir(&m.meta_root).unwrap();
+        fs::write(m.meta_root.join("a"), WAITING).unwrap();
+        let (mut e, _) = Engine::open(d.path().join("s.json")).unwrap();
+        e.poll(&m).unwrap();
+        fs::remove_file(m.meta_root.join("a")).unwrap();
+        let block = d.path().join("s.json.tmp");
+        fs::create_dir(&block).unwrap();
+        assert!(e.poll(&m).is_err());
+        fs::remove_dir(&block).unwrap();
+        assert_eq!(e.poll(&m).unwrap().finished.len(), 1);
+    }
+}
