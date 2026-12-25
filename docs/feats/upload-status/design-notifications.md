@@ -76,7 +76,7 @@ later, the icon appears then.
 ## How it runs
 
 - A systemd user service, started with the desktop session and restarted if it crashes. It can
-  be turned off.
+  be turned off. `background/install.sh` sets it up for one user, and `--remove` undoes it.
 - It is the only program that opens the engine's saved state. Two would overwrite each other's
   record of what has been announced. The window will ask this program instead of opening the
   engine itself, so closing the window loses nothing. A second copy refuses to start.
