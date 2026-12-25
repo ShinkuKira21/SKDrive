@@ -1,8 +1,8 @@
 # Interface
 
-**Status:** Proposed. It comes from the maintainer's mockups of 25 December 2026, and is waiting
-for their approval. The mockups used sample data, so nothing here has been tried against a real
-drive.
+**Status:** Proposed. It comes from the maintainer's mockups of 25 December 2026. The maintainer
+is happy with the prototype's look and behaviour. This document is still waiting for approval.
+The prototype uses sample data, so nothing here has been tried against a real drive.
 
 A clickable [prototype](prototype/index.html) shows it with sample data. It needs the internet to
 load Tailwind CSS and its icons. It changes no real files, and where it differs from this document, this
