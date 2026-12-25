@@ -7,8 +7,17 @@ only reached a buffer on the PC. The upload can take hours more, so it is easy t
 original too early. SKDrive is being built to show what is still waiting, what is uploading,
 and what is really on Google.
 
-**Status:** design stage. There is nothing to install yet. The docs come first, and the
-code follows them.
+**Status:** in development. The window can browse drives and show upload states. There is no
+installer yet.
+
+To build the window, with Rust and WebKitGTK 4.1 installed:
+
+```bash
+cargo run --release -p skdrive
+```
+
+It finds rclone mounts that run as systemd user services named `gdrive-*.service`. After changing
+the styles, run `npm install` once and then `npm run css`.
 
 - [Documentation](docs/README.md)
 - [Roadmap](docs/roadmaps/roadmap.md)

@@ -1,6 +1,7 @@
 # How the window gets upload states
 
-**Status:** Approved by the maintainer on 25 December 2026.
+**Status:** Approved by the maintainer on 25 December 2026. Built, and tested in a sandbox with a real
+rclone and local folders, not yet on Google Drive.
 
 The background program is the only one that opens the engine's saved state. The window shows what
 that program sees, and never works out a state from the buffer itself. This design covers how the
