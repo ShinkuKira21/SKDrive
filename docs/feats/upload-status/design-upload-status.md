@@ -1,7 +1,7 @@
 # Upload status
 
 **Status:** Proposed. Reading a file's state comes from checked records. Live progress
-has been tested only in a sandbox.
+has been checked with one real upload.
 
 ## What it shows
 

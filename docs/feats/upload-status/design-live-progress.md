@@ -1,6 +1,7 @@
 # Live upload progress
 
-**Status:** Approved on 25 December 2026. Tested in a sandbox with local folders, not yet on Google Drive.
+**Status:** Approved on 25 December 2026. Built, and tested in a sandbox and with one
+150 MB upload to Google Drive.
 
 Adds the percentage, speed and time left to files that are uploading. rclone gives these over
 its remote control, on a private Unix socket. Progress is an extra: whether a file is on
@@ -79,8 +80,8 @@ Environment=RCLONE_RC=true RCLONE_RC_ADDR=unix://%t/%N/rclone.sock
 
 ## Known limits
 
-- Google Drive receives large files in pieces, so its progress may move in steps. This has not
-  been seen yet.
+- Google Drive receives large files in pieces, so progress moves in steps of 8 MiB. A 150 MB
+  file moved 5 or 6% at a time, and a file under 8 MiB may go from 0 to 99%.
 - OneDrive mounts are not covered. Reading their states is checked first.
 - rclone's reply may change in a later version. Rule 7 then leaves the progress out.
 
@@ -95,7 +96,7 @@ Environment=RCLONE_RC=true RCLONE_RC_ADDR=unix://%t/%N/rclone.sock
 - One file made for the test, in a folder made for the test on the user's own Google Drive.
   The progress must match its size, and the engine must still announce it once.
 
-Source: CJB knowledge `4b760705-ad36-40c3-bace-6f8ff23eefb2`, revision 1, and CJB job
+Source: CJB knowledge `4b760705-ad36-40c3-bace-6f8ff23eefb2`, revision 2, and CJB job
 `95558195-cd56-4e87-9abd-7232b2bce3e6`.
 
 ---
