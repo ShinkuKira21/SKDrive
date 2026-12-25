@@ -59,11 +59,12 @@ the sidebar shrinks to icons, and the details panel opens over the list.
 The mockups have no upload state in the file list. This design adds it, because it is why
 SKDrive exists: without it, a file still waiting on this PC looks the same as one on Google.
 
-- For Google Drive, it shows Waiting, Uploading, On Google or Unknown, exactly as
+- For Google Drive, it shows Waiting, Uploading, On Google, Nothing waiting or Unknown, exactly as
   [Upload status](../upload-status/design-upload-status.md) defines them.
-- A folder says how many files inside it are not on Google yet. With none, it shows the least
-  safe state of anything known inside it.
-- Only files that still need care stand out in colour. On Google is quiet.
+- A folder says how many files inside it are not on Google yet. With none, it says
+  Unknown if anything inside is, and Nothing waiting otherwise.
+- Only files that still need care stand out in colour. On Google and Nothing waiting
+  are quiet.
 - The storage column never stands in for the upload state. "Always on system" says where a file
   is kept, not that Google has it.
 

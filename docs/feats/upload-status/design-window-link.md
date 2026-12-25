@@ -1,6 +1,6 @@
 # How the window gets upload states
 
-**Status:** Proposed. Nothing here has been built or tested.
+**Status:** Approved by the maintainer on 25 December 2026.
 
 The background program is the only one that opens the engine's saved state. The window shows what
 that program sees, and never works out a state from the buffer itself. This design covers how the
@@ -20,7 +20,6 @@ has no upload record.
 | Message | When | Holds |
 | --- | --- | --- |
 | Hello | On connecting | The version of the link |
-| Drives | On connecting, and when they change | Each drive's name and folder, whether it is connected, and any mount service that couldn't be understood |
 | Files | On connecting, and when they change | Everything in one drive's buffer: path, size and state |
 | Progress | While something is uploading | Percentage, speed, time left and failed tries, for each file that has them |
 | Finished | On connecting, and when one finishes | The last 200 files, and whether each is on Google or not confirmed |
@@ -40,8 +39,8 @@ step. A list of 5,000 files is about 500 KB, and is sent only when something in 
 | 5 | If the background program isn't running, the window says so and offers to start it. It doesn't start it unasked | Someone may have turned it off |
 | 6 | The window sends no notifications | There would be two |
 
-Browsing doesn't need the link. Without it, folders still open, and only the upload states are
-missing.
+Browsing doesn't need the link. The window finds the drives with the engine's own search, which only
+reads. Without the link folders still open, and only the upload states are missing.
 
 ## Files with no upload record
 
@@ -61,6 +60,9 @@ rule 1. Unknown is kept for a record that can't be read, a drive that can't be c
 A file that has just been copied in can be listed before the next scan sees its record. So Nothing
 waiting is shown only after two "Checked" messages have arrived since the folder was listed. Until
 then the column says Checking.
+
+A folder never says On Google, because SKDrive can't know that every file inside it has a record. It
+says how many files are not on Google yet, or Unknown, or Nothing waiting.
 
 ## Worked examples
 

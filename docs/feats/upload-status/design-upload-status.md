@@ -10,7 +10,8 @@ has been checked with one real upload.
 | Waiting | Only on this PC | No |
 | Uploading | On its way, with percentage and time left when they are known | No |
 | On Google | rclone recorded a finished upload | Yes |
-| Unknown | The record is missing, unreadable or unclear | No |
+| Nothing waiting | The drive lists it and rclone has no record of it ([why](design-window-link.md#files-with-no-upload-record)) | Check on Google first |
+| Unknown | The record is unreadable or unclear, or the drive can't be checked | No |
 
 A notification says when an upload has finished and the original is safe to delete.
 
