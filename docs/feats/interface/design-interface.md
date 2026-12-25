@@ -92,13 +92,19 @@ says they lose the file too. When SKDrive can't tell whether a folder is shared,
 | In the menu | Badge | Meaning |
 | --- | --- | --- |
 | Keep on System Always | Always on system | Stays on this PC and opens without the internet |
-| Keep for 30 days on system | Keep for 30 days | Stays on this PC for 30 days, then becomes Cloud only |
+| Keep for 30 days on system | Keep for 30 days | Stays on this PC until it has not been opened for 30 days, then becomes Cloud only |
 | Cloud Only | Cloud only | Not kept on this PC, and downloads when opened |
 | Automatic | None | SKDrive decides. This is how everything starts, until someone chooses |
 
 The mockups leave Automatic out. The maintainer decided on 25 December 2026 to keep it
 alongside Keep for 30 days. Choosing it in the menu undoes an earlier choice.
 
+- The 30 days start again each time the file is opened, in SKDrive or in any other app (decided
+  by the maintainer, 25 December 2026). In a folder, each file has its own 30 days. How SKDrive
+  learns that another app opened a file is for Keep choices to design. If it can't tell, the
+  file stays.
+- rclone's buffer can't keep these files, because it clears uploaded files when it needs the
+  space. They need a place of their own.
 - A badge changes when the choice has been saved, not when it is clicked.
 - Choosing Cloud Only shows how long downloading again would take, before it is applied.
 - Nothing is cleared from this PC until rclone has recorded a finished upload, whichever
@@ -114,15 +120,12 @@ alongside Keep for 30 days. Choosing it in the menu undoes an earlier choice.
 
 ## Open decisions
 
-1. **When do the 30 days start?** Recommended: when the file was last opened, so a file in
-   use does not disappear. Either way, rclone's buffer can't provide this. It clears uploaded
-   files when it needs the space, so kept files need a place of their own.
-2. **How much comes first?** The mockups are a file explorer, which is step 4 of the
+1. **How much comes first?** The mockups are a file explorer, which is step 4 of the
    [roadmap](../../roadmaps/roadmap.md). Recommended order:
    1. The layout, browsing without changes, the upload column and Transfers.
    2. The Policy menu, once Keep choices is designed.
    3. Open with Files, Open with VS Code, Download, Rename and Delete.
-3. **Is OneDrive included?** The mockups list it, but the roadmap covers Google Drive only.
+2. **Is OneDrive included?** The mockups list it, but the roadmap covers Google Drive only.
    Recommended: leave it out for now. The upload states were checked only for Google Drive.
 
 ## Not included
