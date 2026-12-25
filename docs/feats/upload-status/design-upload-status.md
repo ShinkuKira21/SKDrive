@@ -30,6 +30,9 @@ record under `<buffer>/vfsMeta/<remote>/<path>`. The fields used are `Size`, `Di
 A missing record means the file was cleared, renamed or deleted. On its own it does not
 prove an upload.
 
+The exact rules, and what can mislead a reader, are in the
+[engine design](design-engine.md).
+
 ## Live progress (not checked)
 
 Percentage, speed and time left need rclone's remote control. The plan is to read

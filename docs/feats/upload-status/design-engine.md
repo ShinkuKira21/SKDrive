@@ -1,0 +1,108 @@
+# Upload-status engine
+
+**Status:** Approved on 25 December 2026.
+
+A Rust library, `skdrive-engine`, with no window. It finds the Google Drive mounts, says
+whether each buffered file is waiting, on Google or unknown, and notices when an upload
+finishes. It only reads rclone's buffer. It never changes, moves or deletes a user's file.
+
+What each state means is in [design-upload-status.md](design-upload-status.md). Live progress
+is a separate piece of work: this engine reports `Waiting` until the upload has finished.
+
+## What rclone does
+
+Tested with rclone 1.76.1 on a sandbox mount of a local folder, not on Google Drive.
+
+| Event | `Dirty` | `Fingerprint` |
+| --- | --- | --- |
+| New file: being written, waiting or uploading | `true` | Empty |
+| Upload finished, including an empty file | `false` | Set |
+| Uploaded file edited | `true` | Old one stays |
+| Upload failed, rclone will retry | `true` | Empty |
+| rclone killed during an edit, then restarted | `true`, then `false` after the upload | Set |
+| Renamed while waiting | The record moves to the new path | |
+| Deleted while waiting | The record goes | |
+
+Four things can mislead a reader:
+
+1. **Records are rewritten in place.** A reader can catch one empty. It happened once in
+   6,053 reads in a stress test.
+2. **An edit is marked just after its first bytes are written.** For a moment, a file being
+   edited still looks uploaded.
+3. **Records are not flushed to disk.** After a power cut, one can be old, empty or missing.
+4. **`Size` is 0 until a new file is closed.**
+
+## Rules
+
+| # | Rule | Why |
+| --- | --- | --- |
+| 1 | `Dirty: true` is always `Waiting`. `Dirty: false` with a fingerprint is `OnGoogle`. Anything else is `Unknown` | An old fingerprint stays during an edit |
+| 2 | An unreadable record is read again after 50 ms, up to three times, before it is `Unknown` | Trap 1 |
+| 3 | An upload is announced only when two scans in a row, at least 2 seconds apart, say `OnGoogle` | Trap 2 |
+| 4 | A file already being followed stays followed while its record is `Unknown` | One bad read must not lose a file |
+| 5 | A file first seen as `Unknown` is followed too | Otherwise its upload is never announced |
+| 6 | A followed file whose record disappears is `Unconfirmed`, never `OnGoogle` | It may have been renamed, deleted, or uploaded and cleared |
+| 7 | If the buffer folder can't be read, or is missing while files are being followed, the scan fails and nothing changes | The drive holding the buffer may not be connected |
+| 8 | Saved state is written to a new file, flushed, renamed into place, and its folder flushed | A forced shutdown can happen at any moment |
+| 9 | Saved state that can't be read is kept under another name and reported, not silently replaced | Followed files would be forgotten without a word |
+
+## Worked examples
+
+Each line is a series of scans of one file, and what the engine announces.
+
+| Scans | Announced |
+| --- | --- |
+| `Waiting`, `OnGoogle`, `OnGoogle` | On Google, once, at the third scan |
+| `Waiting`, `OnGoogle`, `Waiting` | Nothing. It was edited, so it is still followed |
+| `Waiting`, `Unknown`, `OnGoogle`, `OnGoogle` | On Google, once |
+| `Unknown`, `OnGoogle`, `OnGoogle` | On Google, once |
+| `OnGoogle`, `OnGoogle` | Nothing. It was already there |
+| `Waiting`, record gone | Unconfirmed, once |
+| `Waiting`, buffer folder missing, `OnGoogle`, `OnGoogle` | An error for the second scan, then On Google, once |
+| `Waiting`, SKDrive closed, `OnGoogle`, `OnGoogle` | On Google, once, after it is opened again |
+
+## Finding the mounts
+
+The engine reads the systemd user services named `gdrive-*.service` and takes the remote, the
+folder and `--cache-dir` from the `rclone mount` command. It must handle quoted paths with
+spaces, commands split over lines, and the `%h` and `%t` shortcuts. A service it can't
+understand is reported, not guessed at or skipped in silence. Whether a folder is connected
+comes from `/proc/self/mounts`.
+
+## Known limits
+
+- **Finished and cleared while SKDrive was closed.** rclone clears an uploaded file from the
+  buffer after about an hour unopened. If that happens before SKDrive is opened again, the
+  file is `Unconfirmed`. Asking Google directly would settle it, and is left for later work.
+- **Written and uploaded entirely while SKDrive was closed.** It shows as `OnGoogle` while its
+  record lasts, but is not announced.
+- **Renamed while waiting.** The old name is `Unconfirmed` and the new name is followed.
+- **After a power cut**, rclone's own record can be out of date. The engine can't detect that.
+
+## Rejected
+
+Comparing the buffered file's modified time with the record's, to catch trap 2. Seven of nine
+real records differed by more than an hour, so files that were safe would look unsafe.
+
+## The existing draft
+
+An uncommitted draft compiles and passes its 11 tests, all on records written by hand. It
+follows rules 1, 4 and 6, and part of rule 8. It breaks rules 2, 3, 5, 7 and 9, and it misreads
+quoted paths, `%h` and commands split over lines. The parts that work will be kept.
+
+## How it will be checked
+
+- A unit test for each rule and each worked example.
+- A sandbox test with a real rclone and local folders: write, rename, edit, failed upload, and
+  rclone killed part-way.
+- The process killed repeatedly while saving, with the saved state readable every time.
+- One real 60 MB file made for the test, in a folder made for the test on Google Drive, going
+  from waiting to on Google. Its contents are read back from Google and compared.
+
+Source: CJB knowledge `760d8fcb-ebe5-43c4-88c6-272b9373c5e8`, revision 1, and
+CJB knowledge `0531a73e-c731-4222-94f7-384e2ee2fbd0`, revision 1.
+
+---
+
+*Last updated: 25 December 2026. Author(s): ShinkuKira21.*
+*This document is a design.*
