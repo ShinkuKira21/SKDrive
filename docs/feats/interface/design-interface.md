@@ -1,0 +1,140 @@
+# Interface
+
+**Status:** Proposed. It comes from the maintainer's mockups of 25 December 2026. The
+[open decisions](#open-decisions) need answers before it can be approved. The mockups used
+sample data, so nothing here has been tried against a real drive.
+
+This design covers the window: its layout, browsing, the right-click menu and how a storage
+choice is made. What the choices do to files belongs to [Keep choices](../keep-choices/design-keep-choices.md),
+and what the upload states mean belongs to [Upload status](../upload-status/design-upload-status.md).
+
+## Layout
+
+```
++----------------+--------------------------------------------------+
+| SKDrive        | <- -> ^   Drive / Folder        [ Search folder ] |
+|                +--------------------------------------------------+
+| CLOUD DRIVES   | Folder                                   3 items |
+|  Drive A     * |                                                  |
+|  Drive B     * | NAME        SIZE   MODIFIED  UPLOAD     POLICY   |
+|                | Folder      -      Today     On Google  [badge]  |
+| WORKSPACE      | File        5 KB   Today     Waiting    [badge]  |
+|  Transfers     |                                                  |
+|  Settings      |                                                  |
+|                |                                                  |
+| [connection]   |                                                  |
++----------------+--------------------------------------------------+
+|                | Drive / Folder                    upload summary |
++----------------+--------------------------------------------------+
+```
+
+| Part | Behaviour |
+| --- | --- |
+| Cloud drives | One row per mounted drive, found by the engine, never a fixed list. Choosing one opens its top folder. |
+| Connection dot | Green only when the engine has checked that the mount answers. Otherwise it says disconnected or unknown, in words as well as colour. It says nothing about uploads. |
+| Transfers | Everything waiting or uploading, across all drives. |
+| Settings | Opens settings. Its contents are not designed yet. |
+| Connection card | Sums up the drives, and names any that is not connected. |
+| Back, forward, up | Back and forward follow the history. Up opens the parent folder. |
+| Path | Each part opens that folder. |
+| Search | Filters the open folder by name. It does not search inside other folders. |
+| Status bar | The current place on the left, and what is still waiting or uploading on the right. |
+
+The mockups are dark: a charcoal and blue background, rounded rows and coloured badges. The
+window also needs a light theme, and follows the system setting. In a narrow window the
+sidebar shrinks to icons.
+
+## Browsing
+
+- One click opens a folder, and one click selects a file.
+- Folders come before files.
+- Listing a folder never downloads the files in it.
+- Only the visible rows are drawn, so a folder of 10,000 files stays smooth.
+- Loading, empty, no search results, and "this drive can't be reached" are four different
+  messages. A failed listing never looks like an empty folder.
+
+## Upload column
+
+The mockups have no upload state in the file list. This design adds it, because it is why
+SKDrive exists: without it, a file still waiting on this PC looks the same as one on Google.
+
+- It shows Waiting, Uploading, On Google or Unknown, exactly as
+  [Upload status](../upload-status/design-upload-status.md) defines them.
+- A folder shows the least safe state of anything known inside it.
+- The policy badge never stands in for the upload state. "Always on system" says where a file
+  is kept, not that Google has it.
+
+## Right-click menu
+
+Right-clicking a row selects it and opens the menu, which always fits inside the window.
+
+| Action | Behaviour |
+| --- | --- |
+| Download to Desktop | Copies the file or folder to the desktop. The arrow offers "Choose folder". Free space is checked first. |
+| Open with VS Code | Opens the file or folder. Shown only when VS Code is installed. A file that is not on this PC downloads as it opens, and saving it starts an upload. |
+| Policy | The three choices, with a tick on the current one. |
+| Rename (F2) | Refuses a name already used in that folder. |
+| Delete (Del) | Always asks first. |
+
+The Delete question names the item, says that it is removed from Google and not only from this
+PC, and warns when the item has not finished uploading. If other people can see the folder, it
+says they lose the file too. When SKDrive can't tell whether a folder is shared, it says so.
+
+## Policy choices
+
+| In the menu | Badge | Meaning |
+| --- | --- | --- |
+| Keep on System Always | Always on system | Stays on this PC and opens without the internet |
+| Keep for 30 days on system | Keep for 30 days | Stays on this PC for 30 days, then becomes Cloud only |
+| Cloud Only | Cloud only | Not kept on this PC, and downloads when opened |
+
+- A badge changes when the choice has been saved, not when it is clicked.
+- Choosing Cloud Only shows how long downloading again would take, before it is applied.
+- Nothing is cleared from this PC until rclone has recorded a finished upload, whichever
+  choice is made and however old the file is.
+
+## Feedback
+
+- A message says something is done only when the engine confirms it. Until then it says what
+  is still happening.
+- Every action works from the keyboard: arrows and Enter in the list, the Menu key for the
+  menu, and Escape to close. A dialog keeps the focus until it is closed.
+- State is always written in words, never shown by colour alone.
+
+## Open decisions
+
+1. **Does "Keep for 30 days" replace "Automatic"?** The approved choices are Keep on this PC,
+   Automatic and Cloud only. The mockups drop Automatic. Recommended: keep Automatic as the
+   unmarked state of anything nobody has chosen for, and offer the three mockup choices in the
+   menu, plus a way back to Automatic. Otherwise every untouched file needs a choice it was
+   never given.
+2. **When do the 30 days start?** Recommended: when the file was last opened, so a file in
+   use does not disappear. Either way, rclone's buffer can't provide this. It clears uploaded
+   files when it needs the space, so kept files need a place of their own.
+3. **How much comes first?** The mockups are a file explorer, which is step 4 of the
+   [roadmap](../../roadmaps/roadmap.md). Recommended order:
+   1. The layout, browsing without changes, the upload column and Transfers.
+   2. The Policy menu, once Keep choices is designed.
+   3. Download, Open with VS Code, Rename and Delete.
+4. **Is OneDrive included?** The mockups list it, but the roadmap covers Google Drive only.
+   Recommended: leave it out for now. The upload states were checked only for Google Drive.
+
+## Not included
+
+- The first mockup's plainer layout. The later two replace it.
+- Its grid button, because no grid view has been designed.
+- The queue's planned view, which has [its own design](../queue/design-queue.md).
+
+## Must hold
+
+The [file safety rules](../../philosophies/philosophy-file-safety.md), above all rules 1, 2
+and 4.
+
+Source: the maintainer's mockups, 25 December 2026. Decisions already approved: CJB knowledge
+`db0bff35-bfc6-40e7-b681-0370d28d895d`, revision 1. The prototype notes on CJB are drafts that
+have not been approved, so they are not cited as fact.
+
+---
+
+*Last updated: 25 December 2026. Author(s): ShinkuKira21.*
+*This document is a design.*
