@@ -3,7 +3,7 @@
 | Document | What it covers | Status |
 | --- | --- | --- |
 | [design-upload-status.md](design-upload-status.md) | What people see, and what each state means | Proposed |
-| [design-engine.md](design-engine.md) | The Rust library that works the states out | Proposed |
+| [design-engine.md](design-engine.md) | The Rust library that works the states out | Approved |
 
 ---
 

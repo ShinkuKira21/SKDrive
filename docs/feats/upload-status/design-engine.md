@@ -1,6 +1,6 @@
 # Upload-status engine
 
-**Status:** Proposed. No code is written until this is approved.
+**Status:** Approved on 25 December 2026.
 
 A Rust library, `skdrive-engine`, with no window. It finds the Google Drive mounts, says
 whether each buffered file is waiting, on Google or unknown, and notices when an upload
@@ -99,7 +99,7 @@ quoted paths, `%h` and commands split over lines. The parts that work will be ke
 - One real 60 MB file made for the test, in a folder made for the test on Google Drive, going
   from waiting to on Google. Its contents are read back from Google and compared.
 
-Source: CJB knowledge `760d8fcb-ebe5-43c4-88c6-272b9373c5e8`, revision 1 (a draft, awaiting approval), and
+Source: CJB knowledge `760d8fcb-ebe5-43c4-88c6-272b9373c5e8`, revision 1, and
 CJB knowledge `0531a73e-c731-4222-94f7-384e2ee2fbd0`, revision 1.
 
 ---
