@@ -4,9 +4,11 @@ use skdrive_engine::{
     buffer::State,
     engine::Engine,
     mounts::{is_connected, parse_unit, Folders, Mount},
+    progress::{self, Progress},
     tracker::Outcome,
 };
 use std::{
+    collections::BTreeMap,
     fs::{self, OpenOptions},
     io::Write,
     os::unix::fs::PermissionsExt,
@@ -39,7 +41,14 @@ impl Drop for Rclone {
 
 fn start(dir: &Path, mount: &Mount, extra: &[&str]) -> Rclone {
     let remote = format!("t:{}", dir.join("remote").display());
-    let child = Command::new("rclone")
+    let mut command = Command::new("rclone");
+    if let Some(socket) = &mount.socket {
+        // systemd does this for the real mounts: a leftover socket would stop rclone starting.
+        let _ = fs::remove_dir_all(socket.parent().unwrap());
+        fs::create_dir(socket.parent().unwrap()).unwrap();
+        command.env("RCLONE_RC", "true").env("RCLONE_RC_ADDR", format!("unix://{}", socket.display()));
+    }
+    let child = command
         .arg("--config").arg(dir.join("conf"))
         .args(["mount", &remote]).arg(&mount.path)
         .arg("--cache-dir").arg(dir.join("cache"))
@@ -58,6 +67,12 @@ fn start(dir: &Path, mount: &Mount, extra: &[&str]) -> Rclone {
 
 impl Sandbox {
     fn new(extra: &[&'static str]) -> Self {
+        Self::build(extra, false)
+    }
+    fn with_progress(extra: &[&'static str]) -> Self {
+        Self::build(extra, true)
+    }
+    fn build(extra: &[&'static str], progress: bool) -> Self {
         let dir = tempfile::tempdir().unwrap();
         for d in ["remote", "mnt", "cache"] {
             fs::create_dir(dir.path().join(d)).unwrap();
@@ -67,7 +82,8 @@ impl Sandbox {
         let p = dir.path().display();
         let unit = format!("[Service]\nExecStart=/usr/bin/rclone mount t:{p}/remote {p}/mnt --cache-dir {p}/cache\n");
         let none = Folders { home: String::new(), runtime: String::new() };
-        let mount = parse_unit("t", &unit, &none).unwrap();
+        let mut mount = parse_unit("t", &unit, &none).unwrap();
+        mount.socket = progress.then(|| dir.path().join("run/rclone.sock"));
         let rclone = start(dir.path(), &mount, extra);
         Self { rclone: Some(rclone), dir, mount, extra: extra.to_vec() }
     }
@@ -100,6 +116,25 @@ impl Sandbox {
                 return f.outcome;
             }
             assert!(begun.elapsed() < Duration::from_secs(30), "{path} never finished: {:?}", u.files.get(path));
+            sleep(Duration::from_millis(100));
+        }
+    }
+    fn progress(&self, e: &mut Engine) -> BTreeMap<String, Progress> {
+        progress::of(&e.poll(&self.mount).unwrap().files, self.mount.socket.as_deref().unwrap())
+    }
+    /// Asks until `path` has progress that `wanted` accepts.
+    fn until_progress(&self, e: &mut Engine, path: &str, wanted: impl Fn(&Progress) -> bool) -> Progress {
+        let begun = Instant::now();
+        let mut seen = vec![];
+        loop {
+            let live = self.progress(e);
+            if seen.last() != Some(&live) {
+                seen.push(live.clone());
+            }
+            if let Some(p) = live.get(path).filter(|p| wanted(p)) {
+                return p.clone();
+            }
+            assert!(begun.elapsed() < Duration::from_secs(20), "{path}: {seen:#?}");
             sleep(Duration::from_millis(100));
         }
     }
@@ -188,4 +223,79 @@ fn reading_is_not_uploading_and_an_emptied_buffer_is_not_missing() {
     e.poll(&s.mount).unwrap();
     fs::remove_file(s.file("new")).unwrap();
     assert_eq!(s.until_finished(&mut e, "new", b""), Outcome::Unconfirmed);
+}
+
+fn percent(p: &Progress) -> Option<u8> {
+    if let Progress::Uploading { percent, .. } = p { *percent } else { None }
+}
+
+#[test]
+#[ignore = "needs rclone and FUSE"]
+fn progress_of_uploads_but_not_downloads() {
+    let s = Sandbox::with_progress(&["--bwlimit", "4M"]);
+    let mut e = s.engine();
+    fs::write(s.remote("down"), vec![b'd'; 6_000_000]).unwrap();
+    for d in ["a b", "x", "y"] {
+        fs::create_dir(s.file(d)).unwrap();
+    }
+    let sizes = BTreeMap::from([("a b/\u{e9}t\u{e9}.bin", 8_000_000), ("x/same", 4_000_000), ("y/same", 3_000_000)]);
+    for (name, size) in &sizes {
+        fs::write(s.file(name), vec![b'u'; *size]).unwrap();
+    }
+    let mut reading = Command::new("cksum").arg(s.file("down")).stdout(std::process::Stdio::null()).spawn().unwrap();
+    let mut best: BTreeMap<String, u8> = BTreeMap::new();
+    let (mut done, mut speeds) = (0, 0);
+    let begun = Instant::now();
+    while done < sizes.len() {
+        let u = e.poll(&s.mount).unwrap();
+        for (name, p) in progress::of(&u.files, s.mount.socket.as_deref().unwrap()) {
+            let size = sizes[name.as_str()] as u64; // Panics if the download is ever listed.
+            assert_eq!(u.files[&name].state, State::Waiting);
+            let Progress::Uploading { percent: Some(p), sent, speed, .. } = p else { continue };
+            assert!(p <= 99 && sent <= size, "{name}: {p}% {sent}");
+            assert!(u64::from(p) == (sent * 100 / size).min(99), "{name}: {p}% isn't {sent} of {size}");
+            speeds += usize::from(speed.is_some());
+            let b = best.entry(name).or_default();
+            *b = p.max(*b);
+        }
+        done += u.finished.iter().filter(|f| f.outcome == Outcome::OnGoogle).count();
+        assert!(begun.elapsed() < Duration::from_secs(40), "{best:?}");
+        sleep(Duration::from_millis(100));
+    }
+    assert!(reading.wait().unwrap().success(), "the download didn't work, so this proved less");
+    assert!(best.len() == 3 && best.values().all(|p| *p > 50) && speeds > 0, "{best:?} {speeds}");
+    assert!(s.progress(&mut e).is_empty());
+}
+
+#[test]
+#[ignore = "needs rclone and FUSE"]
+fn progress_through_a_failure_an_edit_and_a_kill() {
+    let mut s = Sandbox::with_progress(&["--bwlimit", "4M"]);
+    let mut e = s.engine();
+    let lock = |s: &Sandbox, mode| fs::set_permissions(s.dir.path().join("remote"), fs::Permissions::from_mode(mode)).unwrap();
+    lock(&s, 0o555);
+    fs::write(s.file("fails"), "x").unwrap();
+    s.until_progress(&mut e, "fails", |p| matches!(p, Progress::Retrying { tries: 2.. }));
+    lock(&s, 0o755);
+    assert_eq!(s.until_finished(&mut e, "fails", b"x"), Outcome::OnGoogle);
+
+    // rclone sends about 5 MB in one burst when an upload starts, so the file must be much bigger
+    // than that for its progress to be seen going back.
+    let mut big = vec![b'x'; 40_000_000];
+    fs::write(s.file("big"), &big).unwrap();
+    s.until_progress(&mut e, "big", |p| percent(p) >= Some(40));
+    let mut f = OpenOptions::new().write(true).open(s.file("big")).unwrap();
+    f.write_all(b"NEW").unwrap();
+    drop(f);
+    s.until_progress(&mut e, "big", |p| percent(p).is_some_and(|p| p < 30));
+
+    // With rclone gone there is no progress, and the states carry on. It resumes afterwards.
+    s.kill();
+    s.rclone.as_mut().unwrap().child.wait().unwrap();
+    assert!(s.progress(&mut e).is_empty());
+    assert_eq!(s.state(&mut e, "big"), Some(State::Waiting));
+    s.restart();
+    s.until_progress(&mut e, "big", |p| percent(p).is_some());
+    big[..3].copy_from_slice(b"NEW");
+    assert_eq!(s.until_finished(&mut e, "big", &big), Outcome::OnGoogle);
 }

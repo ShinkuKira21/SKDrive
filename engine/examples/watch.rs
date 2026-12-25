@@ -3,6 +3,7 @@
 use skdrive_engine::{
     engine::Engine,
     mounts::{discover, is_connected, Folders},
+    progress,
 };
 use std::{collections::BTreeMap, env, error::Error, path::Path, thread, time::Duration};
 
@@ -32,6 +33,10 @@ fn main() -> Result<(), Box<dyn Error>> {
                         if last.insert((m.id.clone(), path.clone()), now) != Some(now) {
                             println!("{}: {:?} {} bytes: {path}", m.id, e.state, e.size);
                         }
+                    }
+                    let live = m.socket.as_deref().map(|s| progress::of(&u.files, s)).unwrap_or_default();
+                    for (path, p) in live.iter().filter(|(p, _)| p.contains(&filter)) {
+                        println!("{}: {p:?}: {path}", m.id);
                     }
                     for f in u.finished.iter().filter(|f| f.path.contains(&filter)) {
                         println!("{}: FINISHED {:?} {} bytes: {}", f.mount, f.outcome, f.size, f.path);
