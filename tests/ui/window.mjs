@@ -1,0 +1,157 @@
+// Drives the real SKDrive window on a hidden display, against a real rclone mount of throwaway
+// local folders. Nothing goes to the internet and no real drive is touched.
+//   cargo build -p skdrive && cargo build -p skdrive-engine --example link && node tests/ui/window.mjs [SCREENSHOT_FOLDER]
+// Needs rclone, FUSE, weston and WebKitWebDriver.
+import { spawn, execFileSync } from 'node:child_process';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, statSync, copyFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { tmpdir } from 'node:os';
+import assert from 'node:assert/strict';
+
+// Set BACKGROUND to the real background program to test against that instead of the stand-in.
+const shots = process.argv[2], port = 4400 + process.pid % 500, repo = resolve(import.meta.dirname, '../..'), box = mkdtempSync(join(tmpdir(), 'skd-'));
+const at = (...p) => join(box, ...p), sleep = ms => new Promise(r => setTimeout(r, ms));
+const running = [];
+const units = at('home/.config/systemd/user');
+for (const d of ['run', 'remote', 'Demo Drive', 'cache', 'bin', 'state', 'run/gdrive-demo', units.slice(box.length + 1)]) mkdirSync(at(d), { recursive: true, mode: 0o700 });
+const env = { ...process.env, HOME: at('home'), XDG_RUNTIME_DIR: at('run'), WAYLAND_DISPLAY: 'skd', GDK_BACKEND: 'wayland', TAURI_WEBVIEW_AUTOMATION: 'true', GTK_A11Y: 'none', NO_AT_BRIDGE: '1', LIBGL_ALWAYS_SOFTWARE: '1', WEBKIT_DISABLE_DMABUF_RENDERER: '1', PATH: `${at('bin')}:${process.env.PATH}` };
+for (const k of ['DISPLAY', 'DBUS_SESSION_BUS_ADDRESS', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_CACHE_HOME', 'XDG_STATE_HOME']) delete env[k];
+const start = (cmd, args, more) => { const p = spawn(cmd, args, { env: { ...env, ...more }, stdio: ['ignore', 'ignore', 'pipe'] }); p.log = ''; p.stderr.on('data', d => p.log += d); p.on('error', e => p.log += e); running.push(p); return p; };
+const until = async (what, f, ms = 15000) => { const end = Date.now() + ms; let last; while (Date.now() < end) { try { if (last = await f()) return last; } catch (e) { last = e; } await sleep(100); } throw new Error(`gave up waiting: ${what} (${last})`); };
+
+// The sample drive. `other` has a service but isn't mounted.
+const put = (path, bytes) => { mkdirSync(at('remote', path, '..'), { recursive: true }); writeFileSync(at('remote', path), Buffer.alloc(bytes, 7)); };
+put('Documents/Notes.txt', 900); put('Documents/Letter & <b>bold.odt', 40e3); put('Pictures/Holiday/beach.jpg', 2e6);
+put('Report 2.pdf', 1.8e6); put('Report 10.pdf', 9e5); put('Budget.ods', 2e5); put('Film.mp4', 16e6); mkdirSync(at('remote/Empty folder'));
+mkdirSync(at('remote/Large folder')); for (let i = 1; i <= 10000; i++) writeFileSync(at('remote/Large folder', `Photo ${String(i).padStart(5, '0')}.jpg`), '');
+writeFileSync(at('conf'), '[t]\ntype = local\n');
+const mount = `"${at('Demo Drive')}" --cache-dir ${at('cache')}`;
+writeFileSync(join(units, 'gdrive-demo.service'), `[Service]\nExecStart=/usr/bin/rclone mount t:${at('remote')} ${mount}\n`);
+writeFileSync(join(units, 'gdrive-other.service'), `[Service]\nExecStart=/usr/bin/rclone mount t:${at('remote')} ${at('nowhere')} --cache-dir ${at('cache2')}\n`);
+writeFileSync(join(units, 'gdrive-broken.service'), '[Service]\nExecStart=/usr/bin/something else\n');
+writeFileSync(at('bin/xdg-open'), `#!/bin/sh\ncase "$1" in *.ods) exit 3;; esac\nprintf '%s\\n' "$1" >> ${at('opened')}\n`, { mode: 0o755 });
+const opened = () => existsSync(at('opened')) ? readFileSync(at('opened'), 'utf8') : '';
+const mounted = () => readFileSync('/proc/self/mounts', 'utf8').includes(` ${at('Demo Drive').replace(' ', '\\040')} fuse.rclone`);
+const rclone = async () => { rmSync(at('run/gdrive-demo/rclone.sock'), { force: true }); const p = start('rclone', ['--config', at('conf'), 'mount', `t:${at('remote')}`, at('Demo Drive'), '--cache-dir', at('cache'), '--vfs-cache-mode', 'full', '--vfs-write-back', '2s', '--bwlimit', '3M', '--dir-cache-time', '1s', '--rc', '--rc-addr', `unix://${at('run/gdrive-demo/rclone.sock')}`]); await until('the mount', mounted); return p; };
+const bus = `unix:path=${at('run/bus')}`;
+const background = () => process.env.BACKGROUND ? start(resolve(process.env.BACKGROUND), [], { DBUS_SESSION_BUS_ADDRESS: bus }) : start(join(repo, 'target/debug/examples/link'), [at('state/uploads.json')]);
+const end = p => new Promise(r => { if (p.exitCode !== null || p.signalCode) return r(); p.on('exit', r); p.kill('SIGKILL'); });
+
+let id;
+const wd = async (method, path, body) => { const r = await fetch(`http://127.0.0.1:${port}${path}`, { method, headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body), signal: AbortSignal.timeout(20000) }); const j = await r.json(); if (j.value?.error) throw new Error(`${j.value.error}: ${j.value.message}`); return j.value; };
+const js = (script, ...args) => wd('POST', `/session/${id}/execute/sync`, { script, args });
+const shot = async name => { if (!shots) return; mkdirSync(shots, { recursive: true }); writeFileSync(join(shots, `${name}.png`), Buffer.from(await wd('GET', `/session/${id}/screenshot`), 'base64')); };
+const row = name => js(`const r=[...document.querySelectorAll('#rows>div')].find(r=>r.querySelector('[title]').title===arguments[0]); if(!r) return null; const b=r.getBoundingClientRect(); return {up:r.querySelector('[data-up]').innerText.trim(), x:Math.round(b.left+140), y:Math.round(b.top+20), on:r.getAttribute('aria-selected')}`, name);
+const main = () => js(`return document.getElementById('main').innerText`), panel = () => js(`return document.getElementById('panel').innerText`), tray = () => js(`return document.getElementById('tray').innerText`), heading = () => js(`return document.querySelector('#crumb h1').innerText`);
+const names = () => js(`return [...document.querySelectorAll('#rows [title]')].map(e=>e.title)`);
+const click = async (name, times = 1, key) => {
+  const r = await until(`row ${name}`, () => row(name)), press = [{ type: 'pointerDown', button: 0 }, { type: 'pointerUp', button: 0 }];
+  const wait = Array(times * 2 + 1).fill({ type: 'pause' });
+  await wd('POST', `/session/${id}/actions`, { actions: [{ type: 'pointer', id: 'm', parameters: { pointerType: 'mouse' }, actions: [{ type: 'pointerMove', x: r.x, y: r.y, duration: 0 }, ...Array(times).fill(press).flat()] }, ...(key ? [{ type: 'key', id: 'k', actions: [{ type: 'keyDown', value: key }, ...wait.slice(1), { type: 'keyUp', value: key }] }] : [])] });
+  if (key) await wd('DELETE', `/session/${id}/actions`);
+};
+const KEY = { enter: '\uE007', down: '\uE015', end: '\uE010', back: '\uE003', esc: '\uE00C', shift: '\uE008', ctrl: '\uE009' };
+const type = keys => wd('POST', `/session/${id}/actions`, { actions: [{ type: 'key', id: 'k', actions: [...keys].flatMap(value => [{ type: 'keyDown', value }, { type: 'keyUp', value }]) }] });
+const press = sel => js(`document.querySelector(arguments[0]).click()`, sel);
+const says = (what, f, text, ms) => until(what, async () => (text instanceof RegExp ? text.test(await f()) : (await f()) === text), ms);
+const upload = (name, text, ms) => until(`${name} says ${text}`, async () => { const u = (await row(name))?.up; return text instanceof RegExp ? text.test(u) : u === text; }, ms);
+
+let tidying;
+const tidy = () => tidying ??= (async () => {
+  if (id) await wd('DELETE', `/session/${id}`).catch(() => {});
+  for (const p of running.reverse()) await end(p);
+  if (mounted()) execFileSync('fusermount3', ['-uz', at('Demo Drive')]);
+  // Only ever removes the folder this test made, and only once nothing is mounted in it.
+  if (!mounted()) rmSync(box, { recursive: true, force: true });
+})();
+for (const s of ['SIGINT', 'SIGTERM']) process.on(s, async () => { await tidy(); process.exit(1); });
+setTimeout(async () => { console.log('FAIL  took too long'); await tidy(); process.exit(1); }, 150000).unref();
+
+const checks = [];
+const check = async (name, f) => { const t = Date.now(); try { await f(); console.log(`ok    ${name} (${((Date.now() - t) / 1000).toFixed(1)}s)`); } catch (e) { checks.push(name); console.log(`FAIL  ${name}: ${e.message}`); await shot(`failed-${checks.length}`).catch(() => {}); } };
+
+try {
+  start('weston', ['--backend=headless', '--renderer=pixman', '--socket=skd', '--width=1400', '--height=900', '--idle-time=0']);
+  await until('the hidden display', () => existsSync(at('run/skd')));
+  // A private message bus, so the real program's notifications never reach this desktop.
+  if (process.env.BACKGROUND) { start('dbus-daemon', ['--session', '--nofork', `--address=${bus}`]); await until('the bus', () => existsSync(at('run/bus'))); }
+  let mountedBy = await rclone();
+  start('WebKitWebDriver', [`--port=${port}`]);
+  id = (await until('the window', () => wd('POST', '/session', { capabilities: { alwaysMatch: { 'webkitgtk:browserOptions': { binary: join(repo, 'target/debug/skdrive'), args: [] } } } }), 20000)).sessionId;
+
+  await check('opens the first connected drive, folders first, counting like a person', async () => {
+    await until('the list', async () => (await names()).length);
+    assert.deepEqual(await names(), ['Documents', 'Empty folder', 'Large folder', 'Pictures', 'Budget.ods', 'Film.mp4', 'Report 2.pdf', 'Report 10.pdf']);
+    assert.match(await js(`return document.getElementById('drives').innerText`), /Disconnected[\s\S]*1 drive can’t be used/);
+  });
+  await check('without the background program, browsing works and nothing is called safe', async () => {
+    await upload('Film.mp4', 'Unknown'); assert.match(await tray(), /Upload status is off/); await shot('1-background-off');
+    await press('#tray'); await says('the offer', main, /Turn it on/); await press('#start');
+    await says('the reason', () => js(`return document.getElementById('toasts').innerText`), /couldn’t be turned on|isn’t installed/);
+    await press('#back'); await says('the drive', heading, /demo/i);
+  });
+  let bg = background();
+  await check('the states arrive by themselves, and a file with no record says Nothing waiting', async () => {
+    await upload('Film.mp4', 'Nothing waiting'); assert.match(await tray(), /No uploads waiting/);
+    await click('Report 2.pdf'); await says('the advice', panel, /check it on Google before deleting/); await shot('2-browsing');
+  });
+  await check('a copied file goes Waiting, Uploading, On Google, and never looks safe early', async () => {
+    writeFileSync(at('source.zip'), Buffer.alloc(24e6, 1)); copyFileSync(at('source.zip'), at('Demo Drive/New backup.zip'));
+    const seen = []; let shown = false;
+    await until('On Google', async () => {
+      const u = (await row('New backup.zip'))?.up; if (u && seen.at(-1) !== u) seen.push(u);
+      if (u === 'On Google') assert.equal(statSync(at('remote/New backup.zip')).size, 24e6);
+      if (/Uploading \d/.test(u) && !shown) { shown = true; await click('New backup.zip'); await says('the panel', panel, /Keep the original/); await shot('3-uploading'); await press('#tray'); await says('Transfers', main, /Uploading \(1\)[\s\S]*New backup.zip/); await shot('4-transfers'); await press('#back'); }
+      return u === 'On Google';
+    }, 30000);
+    console.log(`      ${[...new Set(seen.map(s => s.replace(/\d+/, 'N')))].join(' > ')}`);
+    assert(seen.includes('Waiting') || seen.some(s => s.startsWith('Uploading')), seen.join()); assert(shown, 'no progress was seen'); assert(!seen.includes('Nothing waiting'), seen.join());
+    await click('New backup.zip'); await says('the panel', panel, /safe to delete the original/);
+    await press('#tray'); await says('finished', main, /On Google \(1\)/); await press('[data-file]'); await until('the file is shown', async () => (await row('New backup.zip'))?.on === 'true');
+  });
+  await check('killing the background program makes everything Unknown, and it recovers', async () => {
+    await end(bg); await upload('New backup.zip', 'Unknown', 11000); await says('the panel', panel, /can’t be checked/);
+    bg = background(); await upload('New backup.zip', 'On Google');
+  });
+  await check('double-click opens a folder; keyboard goes in and back', async () => {
+    await click('Documents', 2); await says('the folder', heading, 'Documents'); await until('its files', async () => (await names()).includes('Letter & <b>bold.odt'));
+    await type(KEY.back); await says('the parent', heading, /demo/i); await until('it is selected', async () => (await row('Documents'))?.on === 'true');
+    await type([KEY.down, KEY.enter]); await says('the next folder', heading, 'Empty folder'); await says('empty', main, /This folder is empty/);
+    await press('#back'); await says('back', heading, /demo/i);
+  });
+  await check('selecting several, sorting and searching', async () => {
+    await click('Budget.ods'); await click('Report 2.pdf', 1, KEY.shift); await says('four', panel, /4 items selected/);
+    await click('Budget.ods', 1, KEY.ctrl); await says('three', panel, /3 items selected/);
+    await press('[data-sort=size]'); await press('[data-sort=size]'); assert.equal((await names()).filter(n => /\./.test(n))[0], 'New backup.zip'); await press('[data-sort=name]');
+    await js(`const s=document.getElementById('search'); s.value='report'; s.dispatchEvent(new Event('input'))`); assert.deepEqual(await names(), ['Report 2.pdf', 'Report 10.pdf']);
+    await js(`const s=document.getElementById('search'); s.value='zzz'; s.dispatchEvent(new Event('input'))`); assert.match(await main(), /Nothing here matches “zzz”/);
+    await js(`const s=document.getElementById('search'); s.value=''; s.dispatchEvent(new Event('input'))`);
+  });
+  await check('opening downloads first with progress, can be stopped, then opens in its app', async () => {
+    await click('Film.mp4', 2); await upload('Film.mp4', /Downloading \d+%/); assert.equal(opened(), ''); await shot('5-downloading');
+    await press('[data-act=stop]'); await says('stopped', () => js(`return document.getElementById('toasts').innerText`), /Download stopped/); await sleep(500); assert.equal(opened(), '');
+    await click('Film.mp4', 2); await until('it opened', () => opened().includes('/Film.mp4'), 20000);
+    await click('Budget.ods', 2); await says('no app', () => js(`return document.getElementById('toasts').innerText`), /No app could open Budget.ods/);
+  });
+  await check('10,000 files stay quick, with few rows drawn', async () => {
+    const t = Date.now(); await click('Large folder', 2); await until('the list', async () => (await heading()) === 'Large folder' && (await names()).length); const took = Date.now() - t;
+    await type(KEY.end); await until('the last file', async () => (await names()).includes('Photo 10000.jpg'));
+    const slowest = await wd('POST', `/session/${id}/execute/async`, { args: [], script: `const done=arguments[0],l=document.getElementById('list');let n=0,last=performance.now(),worst=0;const f=t=>{worst=Math.max(worst,t-last);last=t;l.scrollTop=n*4000;++n<100?requestAnimationFrame(f):done(worst)};requestAnimationFrame(t=>{last=t;requestAnimationFrame(f)})` });
+    const drawn = (await names()).length; console.log(`      listed in ${took} ms, ${drawn} rows drawn, slowest scroll frame ${Math.round(slowest)} ms`);
+    assert(drawn < 40); assert(slowest < 100, `${slowest} ms`); await press('#back'); await says('back', heading, /demo/i);
+  });
+  await check('light and dark, and a narrow window', async () => {
+    await press('#nav-settings'); await says('settings', main, /gdrive-broken.service/);
+    for (const t of ['light', 'dark']) { await js(`document.querySelector('[value=${t}]').click()`); assert.equal(await js(`return document.documentElement.dataset.theme`), t); if (t === 'light') { await press('#back'); await until('rows', async () => (await names()).length); await click('Report 2.pdf'); await upload('Report 2.pdf', 'Nothing waiting'); await shot('6-light'); await press('#nav-settings'); } }
+    await press('#back'); await wd('POST', `/session/${id}/window/rect`, { width: 640, height: 600 }); await sleep(500); await until('the upload column', async () => (await row('Film.mp4')).up); assert.equal(await js(`return document.getElementById('panel').offsetWidth`), 0);
+    assert.equal(await js(`return document.documentElement.scrollWidth > innerWidth`), false); await shot('7-narrow'); await wd('POST', `/session/${id}/window/rect`, { width: 1280, height: 760 });
+  });
+  await check('a drive that is lost never looks empty, and comes back by itself', async () => {
+    await end(mountedBy); execFileSync('fusermount3', ['-uz', at('Demo Drive')]);
+    await says('the message', main, /can’t be reached[\s\S]*doesn’t mean the folder is empty/); await says('the box', tray, /Can’t check uploads/); await shot('8-disconnected');
+    mountedBy = await rclone(); await until('the files are back', async () => (await names()).includes('Film.mp4'), 15000);
+  });
+  await check('names are shown as text, never run as part of the page', async () => { await click('Documents', 2); await until('rows', async () => (await names()).length === 2); assert.equal(await js(`return document.querySelectorAll('#rows b').length`), 0); });
+} catch (e) { checks.push('setup'); console.log(`FAIL  ${e.stack}`); for (const p of running) if (p.log) console.log(`--- ${p.spawnfile}\n${p.log.slice(-600)}`); }
+finally { await tidy(); }
+console.log(checks.length ? `\n${checks.length} failed` : '\nall passed'); process.exit(checks.length ? 1 : 0);

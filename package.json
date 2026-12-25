@@ -1,0 +1,14 @@
+{
+  "name": "skdrive-ui",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "css": "tailwindcss -i styles/app.css -o ui/style.css --minify",
+    "test": "node --test tests/ui/*.test.js"
+  },
+  "devDependencies": {
+    "@phosphor-icons/web": "2.1.1",
+    "@tailwindcss/cli": "4.1.11",
+    "tailwindcss": "4.1.11"
+  }
+}

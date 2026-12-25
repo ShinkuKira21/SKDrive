@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SKDrive</title>
+<link rel="stylesheet" href="style.css">
+<script src="theme.js"></script>
+<script type="module" src="app.js"></script>
+</head>
+<body class="flex h-dvh overflow-hidden bg-bg font-sans text-[13px] text-ink antialiased">
+
+<aside class="flex w-14 shrink-0 flex-col border-r border-line bg-side p-2 min-[760px]:w-56">
+  <div class="flex h-11 items-center gap-2.5 px-2 max-[760px]:justify-center">
+    <i class="ph-fill ph-cloud-check text-2xl text-accent" aria-hidden="true"></i><span class="text-base font-semibold max-[760px]:hidden">SKDrive</span>
+  </div>
+  <nav id="drives" class="mt-3 min-h-0 space-y-0.5 overflow-auto" aria-label="Drives"></nav>
+  <div class="mt-auto space-y-0.5 pt-2">
+    <button id="tray" class="mb-2 block w-full rounded-lg border border-line bg-raised p-3 text-left hover:bg-hover max-[760px]:p-2 max-[760px]:text-center"></button>
+    <button class="nav" id="nav-settings" title="Settings"><i class="ph ph-gear-six text-lg" aria-hidden="true"></i><span class="max-[760px]:sr-only">Settings</span></button>
+  </div>
+</aside>
+
+<div class="relative flex min-w-0 flex-1 flex-col">
+  <header class="flex h-14 shrink-0 items-center gap-0.5 border-b border-line px-3">
+    <button id="back" class="tool" aria-label="Back" title="Back (Alt+Left)"><i class="ph ph-arrow-left"></i></button>
+    <button id="forward" class="tool" aria-label="Forward" title="Forward (Alt+Right)"><i class="ph ph-arrow-right"></i></button>
+    <button id="up" class="tool" aria-label="Up to parent folder" title="Parent folder (Backspace)"><i class="ph ph-arrow-up"></i></button>
+    <nav id="crumb" class="mx-1.5 flex min-w-0 flex-1 items-center overflow-hidden text-[15px]" aria-label="Path"></nav>
+    <label id="searchbox" class="flex w-32 shrink items-center gap-2 rounded-lg border border-line bg-raised px-2.5 py-1.5 text-mute focus-within:border-accent min-[860px]:w-52">
+      <i class="ph ph-magnifying-glass text-base" aria-hidden="true"></i><input id="search" type="search" placeholder="Search folder" aria-label="Search this folder" title="Ctrl+F" class="w-full min-w-0 bg-transparent text-ink outline-none placeholder:text-mute">
+    </label>
+    <button id="details" class="tool ml-1" aria-label="Details panel" title="Details panel"><i class="ph ph-sidebar-simple -scale-x-100"></i></button>
+  </header>
+  <div class="relative flex min-h-0 flex-1">
+    <main id="main" class="@container flex min-w-0 flex-1 flex-col"></main>
+    <aside id="panel" aria-label="Details" class="hidden w-[300px] shrink-0 overflow-auto border-l border-line bg-bg max-[860px]:absolute max-[860px]:inset-y-0 max-[860px]:right-0 max-[860px]:z-10 max-[860px]:shadow-2xl"></aside>
+  </div>
+</div>
+
+<div id="toasts" role="status" aria-live="polite" class="pointer-events-none fixed bottom-5 left-1/2 z-20 flex w-max max-w-[calc(100vw-32px)] -translate-x-1/2 flex-col items-center gap-2"></div>
+</body>
+</html>
