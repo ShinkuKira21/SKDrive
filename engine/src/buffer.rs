@@ -24,7 +24,7 @@ pub enum State {
     Unknown,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Entry {
     /// 0 while a new file is still being written.
     pub size: u64,
