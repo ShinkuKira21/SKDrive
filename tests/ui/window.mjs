@@ -94,6 +94,13 @@ try {
     assert.deepEqual(await names(), ['Documents', 'Empty folder', 'Large folder', 'Pictures', 'Budget.ods', 'Film.mp4', 'Report 2.pdf', 'Report 10.pdf']);
     assert.match(await js(`return document.getElementById('drives').innerText`), /Disconnected[\s\S]*1 drive can’t be used/);
   });
+  await check('the logo loads, with lettering to match each theme, and a simpler one when narrow', async () => {
+    const logos = () => js(`return [...document.querySelectorAll('aside img')].filter(i=>i.offsetWidth&&i.naturalWidth).map(i=>i.getAttribute('src'))`), theme = await js(`return document.documentElement.dataset.theme`);
+    for (const t of ['light', 'dark']) { await js(`document.documentElement.dataset.theme=arguments[0]`, t); await until(`the ${t} logo`, async () => (await logos()).join() === `logo.svg,name-${t}.svg`); await shot(`0-logo-${t}`); }
+    await js(`document.documentElement.dataset.theme=arguments[0]`, theme);
+    await wd('POST', `/session/${id}/window/rect`, { width: 640, height: 600 }); await until('the small logo', async () => (await logos()).join() === 'logo-small.svg'); await shot('0-logo-narrow');
+    await wd('POST', `/session/${id}/window/rect`, { width: 1280, height: 760 });
+  });
   await check('without the background program, browsing works and nothing is called safe', async () => {
     await upload('Film.mp4', 'Unknown'); assert.match(await tray(), /Upload status is off/); await shot('1-background-off');
     await press('#tray'); await says('the offer', main, /Turn it on/); await press('#start');

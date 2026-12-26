@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 469 84"><title>SKDrive</title><defs><linearGradient id="a1" gradientUnits="userSpaceOnUse" x1="31" y1="38" x2="200" y2="116"><stop stop-color="#00f0ff"/><stop offset="1" stop-color="#22a4f2"/></linearGradient><linearGradient id="b1" gradientUnits="userSpaceOnUse" x1="208" y1="38" x2="500" y2="116"><stop stop-color="#7a62ff"/><stop offset="1" stop-color="#a93dff"/></linearGradient></defs><g transform="translate(0 4.7) scale(1) translate(-31.3 -38)"><path fill="url(#a1)" d="M109 38H55A23 23 0 0 0 55 84H86A8.1 8.1 0 0 1 86 100.2H41.3L31.3 115.5H86.5A23.25 23.25 0 0 0 86.5 69H56A7.85 7.85 0 0 1 56 53.3H99.4Z
+M121 38H138.3V63L121 79.3Z
+M176.5 38H199L162.8 73.6L199.9 115.5H178L151 85L138.3 97.2V115.5H121V92.4Z"/><path fill="url(#b1)" fill-rule="evenodd" d="M208.4 38H246.6A38.75 38.75 0 0 1 246.6 115.5H208.4V76.4L225 61V100.5H245A23.75 23.75 0 0 0 245 53H208.4Z
+M295.3 115.5V79A23 23 0 0 1 318.3 56H332.8V70H321A9.5 9.5 0 0 0 311.5 79.5V115.5Z
+M342 33.3H358.3V48.9H342ZM342 56H358.3V115.5H342Z
+M365.7 56H383L400.2 98.4L417 56H434.2L408.5 115.5H391Z
+M500 90.8V84C499 66 486 55 467.8 55C449 55 435.6 68 435.6 85.9C435.6 104 449 116.7 467.8 116.7C479 116.7 488 114 495.3 109.7L493 98.4C486 102 478 103.7 470 103.7C459 103.7 453 99 451.8 90.8ZM451.8 80.1C454 72 460 67.6 468 67.6C477 67.6 482.5 72 484 80.1Z"/></g></svg>

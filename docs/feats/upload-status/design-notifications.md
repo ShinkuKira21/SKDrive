@@ -55,6 +55,9 @@ Read in the source of GNOME Shell 51.2, and not yet tried on screen:
 The media controls in the same list are a special kind for music players. Posing as a player
 to get richer controls is rejected: it would take over the keyboard's play and pause keys.
 
+Once the window is [in the app menu](../interface/design-interface.md#logo-and-icon), GNOME also puts SKDrive's icon
+on each notification, and clicking one opens the window. Until then it shows neither.
+
 An extension of SKDrive's own could draw a pinned card with a real progress bar. It is left out,
 because it would need checking against every GNOME release. A drawn bar belongs in the window's
 Transfers list.
@@ -96,5 +99,5 @@ The [file safety rules](../../philosophies/philosophy-file-safety.md), above all
 
 ---
 
-*Last updated: 25 December 2026. Author(s): ShinkuKira21.*
+*Last updated: 26 December 2026. Author(s): ShinkuKira21.*
 *This document is a design.*
