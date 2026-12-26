@@ -70,6 +70,11 @@ While this program runs, SKDrive's icon shows in the top bar, so it can be seen 
 - It needs GNOME's own Status Icons extension, which shows only the older X11 kind of icon. SKDrive draws
   that kind, through Xwayland. The newer kind would need another extension.
 - A click opens the window. If one is open, it comes to the front instead, on every way of starting SKDrive.
+- A right-click shows a menu: **Open SKDrive** and **Exit SKDrive**. It is drawn by a small program of its
+  own, `skdrive-menu`, that runs only while the menu is open. Escape, a second right-click or a click in
+  another window closes it. A click on the empty desktop doesn't, because GNOME doesn't tell X11 windows.
+- Exit closes the window and stops this program, so there are no notifications until it is turned on in
+  the window or the next sign-in. A window that is busy with a file stays open. Uploads carry on, because rclone does them, and what was seen is kept for next time.
 - The window is started outside this service, so stopping or updating the service doesn't close it.
 - The icon has a black background, like GNOME's top bar. GNOME Shell 51 crashes, and ends the session, if a
   tray icon is see-through, so it must never be. Test any change to it in a separate hidden GNOME first.

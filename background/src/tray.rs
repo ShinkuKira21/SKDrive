@@ -1,17 +1,21 @@
-//! SKDrive's icon in the top bar. It shows whether files are uploading, and a click opens the window.
+//! SKDrive's icon in the top bar. It shows whether files are uploading, a click opens the window, and a
+//! right-click shows a menu.
 //!
 //! GNOME's Status Icons extension shows only the older X11 kind of icon: a tiny window that asks
 //! the tray to take it in. Everything here is optional, so a failure only means there is no icon.
 //!
 //! Never give the icon real transparency. GNOME Shell 51 crashes, and ends the session, when it takes
 //! in an icon whose colours aren't the screen's own kind (a 32-bit visual).
+use crate::notify::Event as Told;
 use std::{
-    env, io,
+    env,
+    io::{self, Read},
     os::unix::process::CommandExt,
     path::Path,
-    process::{Command, Stdio},
+    process::{Child, Command, Stdio},
     sync::{
         atomic::{AtomicBool, Ordering},
+        mpsc::Sender,
         Arc, Mutex, PoisonError,
     },
     thread,
@@ -90,14 +94,14 @@ impl Tray {
     }
 }
 
-pub fn start() -> Tray {
+pub fn start(events: Sender<Told>) -> Tray {
     let shared = Arc::new(Shared::default());
     let tray = Tray(shared.clone());
     thread::spawn(move || {
         let mut said = String::new();
         loop {
             // It only returns when something has gone wrong, which is often just X11 stopping.
-            let ended = show(&shared);
+            let ended = show(&shared, &events);
             shared.set_icon(None);
             if let Err(e) = ended {
                 let e = e.to_string();
@@ -118,7 +122,7 @@ struct Picture {
     bgrx: Vec<u8>,
 }
 
-fn show(shared: &Shared) -> Result<(), Failure> {
+fn show(shared: &Shared, events: &Sender<Told>) -> Result<(), Failure> {
     let all = |set: [&[u8]; 4]| set.into_iter().map(read).collect::<Result<Vec<_>, _>>();
     let (idle, uploading) = (all(IDLE)?, all(UPLOADING)?);
     let pictures = || if shared.uploading.load(Ordering::Relaxed) { &uploading } else { &idle };
@@ -143,7 +147,8 @@ fn show(shared: &Shared) -> Result<(), Failure> {
             Event::DestroyNotify(e) if Some(e.window) == icon => icon = None,
             Event::Expose(e) if Some(e.window) == icon && e.count == 0 => draw(&x, e.window, pictures())?,
             Event::ConfigureNotify(e) if Some(e.window) == icon => draw(&x, e.window, pictures())?,
-            Event::ButtonRelease(e) if Some(e.event) == icon && matches!(e.detail, 1..=3) => open(),
+            Event::ButtonRelease(e) if Some(e.event) == icon && matches!(e.detail, 1 | 2) => open(),
+            Event::ButtonRelease(e) if Some(e.event) == icon && e.detail == 3 => menu([e.root_x.into(), e.root_y.into(), e.time.into()], events.clone()),
             Event::KeyPress(e) if Some(e.event) == icon && OPEN_KEYS.contains(&e.detail) => open(),
             // The icon may go while it is being drawn.
             Event::Error(_) => {}
@@ -207,6 +212,39 @@ fn read(png: &[u8]) -> Result<Picture, Failure> {
     let dim = |c: u8, a: u8| (u16::from(c) * u16::from(a) / 255) as u8;
     let bgrx = rgba.as_chunks::<4>().0.iter().flat_map(|p| [dim(p[2], p[3]), dim(p[1], p[3]), dim(p[0], p[3]), 0]).collect();
     Ok(Picture { size: info.width as u16, bgrx })
+}
+
+/// Shows the menu beside the middle of the icon, or closes it if it is open. It is its own program
+/// because the toolkit that draws it would otherwise stay in memory all day.
+fn menu(place_and_time: [i64; 3], events: Sender<Told>) {
+    static OPEN: Mutex<Option<Child>> = Mutex::new(None);
+    let open_menu = || OPEN.lock().unwrap_or_else(PoisonError::into_inner);
+    let Ok(program) = env::current_exe().map(|me| me.with_file_name("skdrive-menu")) else { return };
+    if let Some(shown) = &mut *open_menu() {
+        let _ = shown.kill();
+        return;
+    }
+    let started =
+        Command::new(program).args(place_and_time.map(|n| n.to_string())).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn();
+    let mut shown = match started {
+        Ok(shown) => shown,
+        Err(e) => return eprintln!("can't show the icon's menu: {e}"),
+    };
+    let answer = shown.stdout.take();
+    *open_menu() = Some(shown);
+    thread::spawn(move || {
+        let mut chosen = String::new();
+        // Ends when the menu does.
+        let _ = answer.map(|mut a| a.read_to_string(&mut chosen));
+        if let Some(mut shown) = open_menu().take() {
+            let _ = shown.wait();
+        }
+        match chosen.as_str() {
+            "open" => open(),
+            "exit" => drop(events.send(Told::Exit)),
+            _ => {}
+        }
+    });
 }
 
 /// Opens the window, which is installed beside this program. If one is open, it shows that instead.

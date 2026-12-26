@@ -4,11 +4,12 @@
 set -eu
 unit=skdrive-background.service
 bin="$HOME/.local/bin/skdrive-background"
+menu="$HOME/.local/bin/skdrive-menu"
 units="$HOME/.config/systemd/user"
 
 if [ "${1:-}" = --remove ]; then
     systemctl --user disable --now "$unit"
-    rm -f "$bin" "$units/$unit"
+    rm -f "$bin" "$menu" "$units/$unit"
     systemctl --user daemon-reload
     echo "Removed."
     exit
@@ -20,6 +21,8 @@ mkdir -p "$(dirname "$bin")" "$units"
 # Replaced in one step, so an update works while the old one is running.
 install -m 755 ../target/release/skdrive-background "$bin.new"
 mv "$bin.new" "$bin"
+install -m 755 ../target/release/skdrive-menu "$menu.new"
+mv "$menu.new" "$menu"
 install -m 644 "$unit" "$units/$unit"
 systemctl --user daemon-reload
 systemctl --user enable "$unit"
