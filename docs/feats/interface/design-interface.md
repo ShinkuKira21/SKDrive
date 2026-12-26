@@ -32,7 +32,7 @@ and what the upload states mean belongs to [Upload status](../upload-status/desi
 | --- | --- |
 | Drives | One row per mounted drive, found by the engine, never a fixed list. Choosing one opens its top folder. A drive that doesn't answer says Disconnected. A working one says nothing. |
 | Transfers | A box that is always visible, with how many files are not on Google yet and their progress. It opens the full list: uploading, waiting and finished. |
-| Settings | Opens settings. Only the theme is designed so far. |
+| Settings | Opens settings: the theme, and [which apps the two Open buttons use](#opening-outside-skdrive). |
 | Back, forward, up | Back and forward follow the history. Up opens the parent folder. |
 | Path | Each part opens that folder. |
 | Search | Filters the open folder by name. It does not search inside other folders. |
@@ -76,8 +76,31 @@ menu:
 
 - the upload status in a sentence, ending with whether the original is safe to delete
 - the storage choices, each with a line saying what it does
-- Open, Download, Rename, Delete, Open with Files and Open with VS Code
+- [Open and Open in Terminal](#opening-outside-skdrive)
+- Download, Rename, Delete and Open with VS Code
 - a note when the item is shared
+
+## Opening outside SKDrive
+
+Decided by the maintainer on 26 December 2026. The details panel has two buttons, and both open
+something outside SKDrive. A double-click or Enter still opens a folder inside it.
+
+| Button | On a folder | On a file |
+| --- | --- | --- |
+| Open | Opens it in the file explorer | Opens it in its default app, downloading it first if needed |
+| Open in Terminal | Opens a terminal there | Opens a terminal in the folder it is in |
+
+With nothing selected, the buttons act on the folder being browsed. With several items selected they
+are not shown.
+
+Settings chooses the file explorer and the terminal from those installed on this PC. System default is
+chosen to begin with, and names the app when it can. If a chosen app is removed, the system default is used.
+
+- The system's file explorer is whatever opens folders by default.
+- Linux has no agreed default terminal. `xdg-terminal-exec` decides when it is installed. Otherwise it
+  is the desktop's own terminal, or else the first one found.
+- The window can only name an app from the installed list. It can never pass on a command to run.
+- When the drive is disconnected, nothing opens and a message says why.
 
 ## Right-click menu
 
@@ -88,14 +111,18 @@ button at the end of each row opens the same menu.
 | --- | --- |
 | Download to Desktop | Copies the file or folder to the desktop. The arrow offers "Choose folder". Free space is checked first. |
 | Open with VS Code | Opens the file or folder. Shown only when VS Code is installed. A file that is not on this PC downloads as it opens, and saving it starts an upload. |
-| Open with Files | Opens a folder in the system's file explorer, or opens the folder a file is in with that file selected. The menu shows the name of the default file explorer, such as Files (Nautilus) on GNOME, or "File Explorer" when the name can't be read. Not available while the drive is disconnected. |
+| Open with Files | Opens a folder in the file explorer chosen in Settings, or opens the folder a file is in with that file selected. The menu shows the file explorer's name, such as Files on GNOME, or "File Explorer" when the name can't be read. Not available while the drive is disconnected. |
 | Policy | The choices below, with a tick on the current one. |
 | Rename (F2) | Edits the name in the list. Refuses a name already used in that folder. |
 | Delete (Del) | Always asks first. |
 
 Changes made in the file explorer skip SKDrive's own questions, such as the one before Delete.
 It can also say a copy is done before Google has the file, so the upload column stays the place
-to check. Whether browsing there downloads files to make thumbnails has not been checked.
+to check.
+
+Opening a folder in GNOME Files downloads its pictures to make thumbnails, even with its thumbnail setting on
+local files only. Checked on 26 December 2026 with GNOME Files and four small pictures on a test rclone mount.
+SKDrive's own list never downloads files.
 
 The Delete question names the item, says that it is removed from the cloud and not only from
 this PC, and warns when the item has not finished uploading. If other people can see the folder, it
@@ -172,5 +199,5 @@ Source: the maintainer's mockups, 25 December 2026, and CJB knowledge
 
 ---
 
-*Last updated: 25 December 2026. Author(s): ShinkuKira21.*
+*Last updated: 26 December 2026. Author(s): ShinkuKira21.*
 *This document is a design.*
