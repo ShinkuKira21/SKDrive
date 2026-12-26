@@ -29,7 +29,7 @@ const mount = `"${at('Demo Drive')}" --cache-dir ${at('cache')}`;
 writeFileSync(join(units, 'gdrive-demo.service'), `[Service]\nExecStart=/usr/bin/rclone mount t:${at('remote')} ${mount}\n`);
 writeFileSync(join(units, 'gdrive-other.service'), `[Service]\nExecStart=/usr/bin/rclone mount t:${at('remote')} ${at('nowhere')} --cache-dir ${at('cache2')}\n`);
 writeFileSync(join(units, 'gdrive-broken.service'), '[Service]\nExecStart=/usr/bin/something else\n');
-writeFileSync(at('bin/xdg-open'), `#!/bin/sh\ncase "$1" in *.ods) exit 3;; esac\nprintf '%s\\n' "$1" >> ${at('opened')}\n`, { mode: 0o755 });
+writeFileSync(at('bin/xdg-open'), `#!/bin/sh\ncase "$1" in *.ods) exit 3;; esac\nreadlink /proc/$$/fd/2 > ${at('errors-go-to')}\nps -o pgid= $$ | tr -d ' ' > ${at('group')}; echo $$ >> ${at('group')}\nprintf '%s\\n' "$1" >> ${at('opened')}\n`, { mode: 0o755 });
 const opened = () => existsSync(at('opened')) ? readFileSync(at('opened'), 'utf8') : '';
 const mounted = () => readFileSync('/proc/self/mounts', 'utf8').includes(` ${at('Demo Drive').replace(' ', '\\040')} fuse.rclone`);
 const rclone = async () => { rmSync(at('run/gdrive-demo/rclone.sock'), { force: true }); const p = start('rclone', ['--config', at('conf'), 'mount', `t:${at('remote')}`, at('Demo Drive'), '--cache-dir', at('cache'), '--vfs-cache-mode', 'full', '--vfs-write-back', '2s', '--bwlimit', '3M', '--dir-cache-time', '1s', '--rc', '--rc-addr', `unix://${at('run/gdrive-demo/rclone.sock')}`]); await until('the mount', mounted); return p; };
@@ -131,6 +131,7 @@ try {
     await click('Film.mp4', 2); await upload('Film.mp4', /Downloading \d+%/); assert.equal(opened(), ''); await shot('5-downloading');
     await press('[data-act=stop]'); await says('stopped', () => js(`return document.getElementById('toasts').innerText`), /Download stopped/); await sleep(500); assert.equal(opened(), '');
     await click('Film.mp4', 2); await until('it opened', () => opened().includes('/Film.mp4'), 20000);
+    assert.equal(readFileSync(at('errors-go-to'), 'utf8').trim(), '/dev/null'); const [group, self] = readFileSync(at('group'), 'utf8').trim().split('\n'); assert.equal(group, self, 'the app shares SKDrive’s group');
     await click('Budget.ods', 2); await says('no app', () => js(`return document.getElementById('toasts').innerText`), /No app could open Budget.ods/);
   });
   await check('10,000 files stay quick, with few rows drawn', async () => {
