@@ -24,7 +24,7 @@ use zbus::{
 
 #[derive(Debug, Clone, PartialEq)]
 enum Call {
-    Notify { id: u32, replaces: u32, title: String, body: String, urgency: u8 },
+    Notify { id: u32, replaces: u32, title: String, body: String, urgency: u8, actions: Vec<String> },
     Close(u32),
 }
 
@@ -46,7 +46,7 @@ impl Notifications {
         _icon: String,
         title: String,
         body: String,
-        _actions: Vec<String>,
+        actions: Vec<String>,
         hints: HashMap<String, OwnedValue>,
         _timeout: i32,
     ) -> u32 {
@@ -55,7 +55,7 @@ impl Notifications {
         }
         let id = if replaces == 0 { self.1 } else { replaces };
         let urgency = u8::try_from(&hints["urgency"]).unwrap();
-        self.0.lock().unwrap().calls.push(Call::Notify { id, replaces, title, body, urgency });
+        self.0.lock().unwrap().calls.push(Call::Notify { id, replaces, title, body, urgency, actions });
         id
     }
     fn close_notification(&self, id: u32) {
@@ -351,4 +351,55 @@ fn the_window_is_told_through_a_kill_and_beside_a_stuck_window() {
     assert!(scans.len() >= 4 && slowest < Duration::from_millis(4500), "{} scans, slowest {slowest:?}", scans.len());
     let up: Vec<_> = told.iter().skip_while(|(_, m)| m.is_err()).filter(|(_, m)| m.is_err()).collect();
     assert!(up.is_empty(), "{up:?}");
+}
+
+#[test]
+#[ignore = "needs rclone, FUSE and dbus-daemon"]
+fn turned_off_part_way_then_the_button_opens_the_window() {
+    let mut w = World::new("20s");
+    // A stand-in window beside a copy of the program, so no real one can open.
+    let bin = w.dir.path().join("bin");
+    let opened = w.dir.path().join("opened");
+    fs::create_dir(&bin).unwrap();
+    fs::copy(env!("CARGO_BIN_EXE_skdrive-background"), bin.join("skdrive-background")).unwrap();
+    fs::write(bin.join("skdrive"), format!("#!/bin/sh\necho x >> {}\n", opened.display())).unwrap();
+    fs::set_permissions(bin.join("skdrive"), fs::Permissions::from_mode(0o755)).unwrap();
+    let start = |w: &World| {
+        let mut c = Command::new(bin.join("skdrive-background"));
+        for (k, v) in w.command().get_envs() {
+            match v {
+                Some(v) => c.env(k, v),
+                None => c.env_remove(k),
+            };
+        }
+        Stop(c.spawn().unwrap())
+    };
+
+    w.app = Some(start(&w));
+    fs::write(w.file("a.bin"), vec![1; 1000]).unwrap();
+    let Call::Notify { id, actions, .. } = w.wait_for(PROGRESS, 25) else { unreachable!() };
+    assert_eq!(actions, Vec::<String>::new());
+
+    // Turned off: it leaves nothing behind, and ends well.
+    let app = &mut w.app.as_mut().unwrap().0;
+    assert!(Command::new("kill").arg(app.id().to_string()).status().unwrap().success());
+    let ended = until("it to stop", 5, || app.try_wait().unwrap());
+    assert!(ended.success(), "{ended}");
+    assert_eq!(w.calls().last(), Some(&Call::Close(id)));
+
+    // Turned on again: the end is still announced.
+    w.app = Some(start(&w));
+    let Call::Notify { id, actions, .. } = w.wait_for(DONE, 40) else { unreachable!() };
+    assert_eq!(actions, ["skdrive-open", "Open SKDrive"]);
+    let press = |name: &str| {
+        let to = (id, name);
+        w.desktop
+            .emit_signal(None::<&str>, "/org/freedesktop/Notifications", "org.freedesktop.Notifications", "ActionInvoked", &to)
+            .unwrap()
+    };
+    press("another-apps-button");
+    press("skdrive-open");
+    until("the window", 5, || opened.exists().then_some(()));
+    sleep(Duration::from_secs(1));
+    assert_eq!(fs::read_to_string(&opened).unwrap(), "x\n");
 }

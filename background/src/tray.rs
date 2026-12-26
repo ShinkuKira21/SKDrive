@@ -6,12 +6,10 @@
 //!
 //! Never give the icon real transparency. GNOME Shell 51 crashes, and ends the session, when it takes
 //! in an icon whose colours aren't the screen's own kind (a 32-bit visual).
-use crate::notify::Event as Told;
+use crate::{notify::Event as Told, window};
 use std::{
     env,
     io::{self, Read},
-    os::unix::process::CommandExt,
-    path::Path,
     process::{Child, Command, Stdio},
     sync::{
         atomic::{AtomicBool, Ordering},
@@ -147,9 +145,9 @@ fn show(shared: &Shared, events: &Sender<Told>) -> Result<(), Failure> {
             Event::DestroyNotify(e) if Some(e.window) == icon => icon = None,
             Event::Expose(e) if Some(e.window) == icon && e.count == 0 => draw(&x, e.window, pictures())?,
             Event::ConfigureNotify(e) if Some(e.window) == icon => draw(&x, e.window, pictures())?,
-            Event::ButtonRelease(e) if Some(e.event) == icon && matches!(e.detail, 1 | 2) => open(),
+            Event::ButtonRelease(e) if Some(e.event) == icon && matches!(e.detail, 1 | 2) => window::open(),
             Event::ButtonRelease(e) if Some(e.event) == icon && e.detail == 3 => menu([e.root_x.into(), e.root_y.into(), e.time.into()], events.clone()),
-            Event::KeyPress(e) if Some(e.event) == icon && OPEN_KEYS.contains(&e.detail) => open(),
+            Event::KeyPress(e) if Some(e.event) == icon && OPEN_KEYS.contains(&e.detail) => window::open(),
             // The icon may go while it is being drawn.
             Event::Error(_) => {}
             _ => {}
@@ -240,34 +238,11 @@ fn menu(place_and_time: [i64; 3], events: Sender<Told>) {
             let _ = shown.wait();
         }
         match chosen.as_str() {
-            "open" => open(),
+            "open" => window::open(),
             "exit" => drop(events.send(Told::Exit)),
             _ => {}
         }
     });
-}
-
-/// Opens the window, which is installed beside this program. If one is open, it shows that instead.
-fn open() {
-    let Ok(window) = env::current_exe().map(|me| me.with_file_name("skdrive")) else { return };
-    if !window.is_file() {
-        return eprintln!("SKDrive's window isn't installed beside this program. Run src-tauri/install.sh");
-    }
-    thread::spawn(move || {
-        // As its own unit. Started directly, it would close whenever this service stops.
-        let alone = Command::new("systemd-run").args(["--user", "--collect", "--quiet", "--"]).arg(&window).status();
-        if !alone.is_ok_and(|s| s.success()) {
-            directly(&window);
-        }
-    });
-}
-
-fn directly(window: &Path) {
-    let started = Command::new(window).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).process_group(0).spawn();
-    match started {
-        Ok(mut child) => drop(child.wait()),
-        Err(e) => eprintln!("can't open SKDrive's window: {e}"),
-    }
 }
 
 #[cfg(test)]

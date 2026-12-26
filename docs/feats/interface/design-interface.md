@@ -32,7 +32,7 @@ and what the upload states mean belongs to [Upload status](../upload-status/desi
 | --- | --- |
 | Drives | One row per mounted drive, found by the engine, never a fixed list. Choosing one opens its top folder. A drive that doesn't answer says Disconnected. A working one says nothing. |
 | Transfers | The status button, always visible. See [below](#status-button). |
-| Settings | Opens settings: the theme, and [which apps the two Open buttons use](#opening-outside-skdrive). |
+| Settings | Opens settings: the theme, [which apps the two Open buttons use](#opening-outside-skdrive), and [running in the background](#running-in-the-background). |
 | Back, forward, up | Back and forward follow the history. Up opens the parent folder. |
 | Path | Each part opens that folder. |
 | Search | Filters the open folder by name. It does not search inside other folders. |
@@ -136,6 +136,22 @@ chosen to begin with, and names the app when it can. If a chosen app is removed,
   is the desktop's own terminal, or else the first one found.
 - The window can only name an app from the installed list. It can never pass on a command to run.
 - When the drive is disconnected, nothing opens and a message says why.
+
+## Running in the background
+
+Asked for by the maintainer on 26 December 2026. Settings has one switch, **Start at sign-in and run in the
+background**. It is on after installing.
+
+| Switch | What happens |
+| --- | --- |
+| Off | The [background program](../upload-status/design-notifications.md) stops now, and doesn't start at sign-in |
+| On | It starts now, and at every sign-in |
+
+- Off means no notifications, no top bar icon, and Unknown for every upload state. The window stays open.
+- It never touches rclone. The drives have services of their own, so they still start and upload. The switch says so.
+- The switch shows what the system says, not what was last chosen here. If the program was closed from its top bar menu,
+  the switch stays on and says that it starts at the next sign-in.
+- If the background program isn't installed, the switch can't be used and says why.
 
 ## Right-click menu
 

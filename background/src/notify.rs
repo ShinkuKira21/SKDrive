@@ -1,5 +1,5 @@
 //! Desktop notifications, sent straight to the desktop's notification service.
-use crate::batch::Text;
+use crate::{batch::Text, window};
 use serde::{Deserialize, Serialize};
 use std::{collections::HashMap, fs, sync::mpsc::Sender, thread};
 use zbus::{
@@ -15,10 +15,16 @@ const LOW: u8 = 0;
 const NORMAL: u8 = 1;
 /// The notification service's reason for "the user dismissed it".
 const DISMISSED: u32 = 2;
+/// The button that opens the window. Every app sees every press, so the name must be SKDrive's own.
+const OPEN: &str = "skdrive-open";
 
 /// What can wake the main loop early.
 pub enum Event {
     Dismissed(u32),
+    /// The button on a notification was pressed.
+    Open,
+    /// The service is being stopped.
+    Stop,
     /// Exit was chosen in the icon's menu.
     Exit,
     /// The desktop session's message bus has gone.
@@ -49,14 +55,24 @@ impl Desktop {
         let rule = MatchRule::builder()
             .msg_type(Type::Signal)
             .interface(SERVICE)?
-            .member("NotificationClosed")?
+            .path(PATH)?
             .build();
-        let closed = MessageIterator::for_match_rule(rule, &bus, None)?;
+        let signals = MessageIterator::for_match_rule(rule, &bus, None)?;
         thread::spawn(move || {
-            for message in closed.flatten() {
-                if let Ok((id, DISMISSED)) = message.body().deserialize::<(u32, u32)>() {
-                    let _ = events.send(Event::Dismissed(id));
-                }
+            for message in signals.flatten() {
+                let (header, body) = (message.header(), message.body());
+                let event = match header.member().map(|m| m.as_str()) {
+                    Some("NotificationClosed") => match body.deserialize::<(u32, u32)>() {
+                        Ok((id, DISMISSED)) => Event::Dismissed(id),
+                        _ => continue,
+                    },
+                    Some("ActionInvoked") => match body.deserialize::<(u32, &str)>() {
+                        Ok((_, OPEN)) => Event::Open,
+                        _ => continue,
+                    },
+                    _ => continue,
+                };
+                let _ = events.send(event);
             }
             let _ = events.send(Event::Lost);
         });
@@ -69,13 +85,12 @@ impl Desktop {
         Ok(format!("{} {owner}", boot.trim()))
     }
 
-    fn send(&self, text: &Text, replaces: u32, icon: &str, urgency: u8, stays: bool) -> zbus::Result<u32> {
+    fn send(&self, text: &Text, replaces: u32, icon: &str, urgency: u8, stays: bool, actions: &[&str]) -> zbus::Result<u32> {
         let hints = HashMap::from([
             ("urgency", Value::from(urgency)),
             ("resident", Value::from(stays)),
             ("desktop-entry", Value::from("skdrive")),
         ]);
-        let actions: &[&str] = &[];
         let args = ("SKDrive", replaces, icon, &text.title, &text.body, actions, hints, -1i32);
         self.bus.call_method(Some(SERVICE), PATH, Some(SERVICE), "Notify", &args)?.body().deserialize()
     }
@@ -85,13 +100,14 @@ impl Desktop {
     pub fn progress(&self, text: &Text, old: Option<&Shown>) -> zbus::Result<Shown> {
         let service = self.service()?;
         let replaces = old.filter(|o| o.service == service).map_or(0, |o| o.id);
-        let id = self.send(text, replaces, "send-to-symbolic", LOW, true)?;
+        let id = self.send(text, replaces, "send-to-symbolic", LOW, true, &[])?;
         Ok(Shown { id, service })
     }
 
-    /// A new notification, with a banner.
+    /// A new notification, with a banner, and a button if there is a window to open.
     pub fn announce(&self, text: &Text, icon: &str) -> zbus::Result<()> {
-        self.send(text, 0, icon, NORMAL, false).map(drop)
+        let actions: &[&str] = if window::installed().is_some() { &[OPEN, "Open SKDrive"] } else { &[] };
+        self.send(text, 0, icon, NORMAL, false, actions).map(drop)
     }
 
     /// Asks SKDrive's window to close. It isn't started if it is closed, and may refuse while it is busy.

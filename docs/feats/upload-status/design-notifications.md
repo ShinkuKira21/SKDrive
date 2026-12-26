@@ -30,6 +30,8 @@ on Google. It works however the files got there: the file explorer, `cp`, or ano
   can't hold a batch open for ever.
 - Lock and temporary files that apps make (`.~lock.*#`, `~$*`, `.goutputstream-*`, `.*.swp`) are
   left out. Otherwise opening a document would announce an upload.
+- Every notification except progress has an **Open SKDrive** button, when the window is installed. Asked for by
+  the maintainer on 26 December 2026.
 - Notifications give counts, not file names, because they can show on the lock screen.
 
 ## The progress figures
@@ -92,8 +94,10 @@ While this program runs, SKDrive's icon shows in the top bar, so it can be seen 
 
 ## How it runs
 
-- A systemd user service, started with the desktop session and restarted if it crashes. It can
-  be turned off. `background/install.sh` sets it up for one user, and `--remove` undoes it.
+- A systemd user service, started with the desktop session and restarted if it crashes. `background/install.sh`
+  sets it up for one user, and `--remove` undoes it.
+- It can be turned off [in Settings](../interface/design-interface.md#running-in-the-background). Stopping it closes the
+  progress notification, which would otherwise never change again. Updating it with `install.sh` leaves it off.
 - It is the only program that opens the engine's saved state. Two would overwrite each other's
   record of what has been announced. The window is told what this program sees, over a
   private socket (see [the window link](design-window-link.md)), so closing the window loses

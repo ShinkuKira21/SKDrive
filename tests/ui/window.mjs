@@ -36,6 +36,8 @@ const app = (file, name, category, exec) => writeFileSync(join(apps, `${file}.de
 for (const [file, says] of [['xdg-terminal-exec', 'default terminal'], ['test-term', 'Test Terminal'], ['test-files', 'Test Files']]) writeFileSync(at('bin', file), `#!/bin/sh\nprintf '%s|%s|%s\\n' '${says}' "$PWD" "$*" >> ${at('opened')}\n`, { mode: 0o755 });
 app('test-term', 'Test Terminal', 'TerminalEmulator', 'test-term'); app('test-files', 'Test Files', 'FileManager', 'test-files %U');
 writeFileSync(at('bin/code'), `#!/bin/sh\nprintf '%s\\n' "$1" >> ${at('in-code')}\n`, { mode: 0o755 });
+// Stands in for systemd. Every call is written down.
+writeFileSync(at('bin/systemctl'), `#!/bin/sh\necho "$*" >> ${at('systemctl-calls')}\ncase "$2" in\n is-enabled) cat ${at('unit')} 2>/dev/null || { echo not-found; exit 4; };;\n is-active) grep -q enabled ${at('unit')} && [ ! -e ${at('stopped')} ] && echo active || echo inactive;;\n enable) [ ! -e ${at('stuck')} ] && echo enabled > ${at('unit')} || { echo 'no luck' >&2; exit 1; };;\n disable) echo disabled > ${at('unit')};;\n *) exit 5;;\nesac\n`, { mode: 0o755 });
 const lines = name => existsSync(at(name)) ? readFileSync(at(name), 'utf8') : '';
 const opened = () => existsSync(at('opened')) ? readFileSync(at('opened'), 'utf8') : '';
 const mounted = () => readFileSync('/proc/self/mounts', 'utf8').includes(` ${at('Demo Drive').replace(' ', '\\040')} fuse.rclone`);
@@ -187,6 +189,19 @@ try {
     await press('#nav-settings'); await until('the default is shown', async () => /^System default/.test(await chosen('terminal'))); assert.equal(await chosen('files'), 'Test Files');
     await sleep(1000); await wd('DELETE', `/session/${id}`); await openWindow(); await until('the window is back', async () => (await names()).length);
     await press('#nav-settings'); await until('it is remembered after a restart', async () => (await chosen('files')) === 'Test Files'); await shot('11-settings-restarted'); await press('#back');
+  });
+  await check('Settings turns the background program off and on, and never touches a drive', async () => {
+    const sw = () => js(`const s = document.getElementById('background'); return s && { on: s.checked, off: s.disabled, says: document.getElementById('background-about').innerText }`), flip = () => press('#background');
+    const reopen = async () => { await press('#back'); await says('the drive', heading, /demo|empty|pictures/i); await press('#nav-settings'); };
+    rmSync(at('unit'), { force: true }); await press('#nav-settings'); await until('not installed', async () => { const s = await sw(); return s?.off && !s.on && /isn’t installed/.test(s.says); });
+    writeFileSync(at('unit'), 'enabled\n'); await reopen(); await until('on', async () => { const s = await sw(); return s.on && !s.off && /^Shows upload/.test(s.says); }); await shot('12-background-on');
+    assert.match(await main(), /doesn’t stop your drives/);
+    await flip(); await until('off', async () => { const s = await sw(); return !s.on && !s.off; }); assert.equal(lines('unit'), 'disabled\n'); await shot('13-background-off');
+    writeFileSync(at('stuck'), ''); await flip(); await says('why not', () => js(`return document.getElementById('toasts').innerText`), /couldn’t be turned on. no luck/); await until('still off', async () => { const s = await sw(); return !s.on && !s.off; }); rmSync(at('stuck'));
+    await flip(); await until('on again', async () => (await sw()).on); assert.equal(lines('unit'), 'enabled\n');
+    writeFileSync(at('stopped'), ''); await reopen(); await until('closed from the top bar', async () => { const s = await sw(); return s.on && /Not running now/.test(s.says); });
+    const calls = lines('systemctl-calls').trim().split('\n'); assert.ok(calls.includes('--user disable --now skdrive-background.service') && calls.includes('--user enable --now skdrive-background.service')); assert.ok(calls.every(c => c.startsWith('--user ') && c.endsWith(' skdrive-background.service')), calls.join());
+    await press('#back'); await until('rows', async () => (await names()).length);
   });
   await check('right-click offers the right actions for a folder, a file and empty space', async () => {
     const items = () => js(`return [...document.querySelectorAll('#menu:not(.hidden) [role=menuitem]')].map(e => e.querySelector('span').innerText)`), last = () => opened().trim().split('\n').at(-1);

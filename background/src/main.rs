@@ -5,10 +5,12 @@
 mod batch;
 mod notify;
 mod tray;
+mod window;
 
 use batch::{Batch, Text};
 use notify::{Desktop, Event, Shown};
 use serde::{Deserialize, Serialize};
+use signal_hook::{consts::SIGTERM, iterator::Signals};
 use skdrive_engine::{
     engine::Engine,
     link::{socket_in, Server},
@@ -25,6 +27,7 @@ use std::{
     path::{Path, PathBuf},
     process::ExitCode,
     sync::mpsc,
+    thread,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
@@ -247,6 +250,9 @@ fn run() -> Result<(), Box<dyn Error>> {
     }
     let saved_at = dir.join("batch.json");
     let (events, inbox) = mpsc::channel();
+    // Stopped by systemd, for example when it is turned off in Settings.
+    let (mut stops, stop) = (Signals::new([SIGTERM])?, events.clone());
+    thread::spawn(move || stops.forever().for_each(|_| drop(stop.send(Event::Stop))));
     let mut app = App {
         engine,
         saved: Saved::load(&saved_at)?,
@@ -282,8 +288,12 @@ fn run() -> Result<(), Box<dyn Error>> {
         while let Ok(event) = inbox.recv_timeout(next.saturating_duration_since(Instant::now())) {
             match event {
                 Event::Dismissed(id) => app.dismissed(id),
-                Event::Exit => {
-                    app.desktop.close_window();
+                Event::Open => window::open(),
+                Event::Exit | Event::Stop => {
+                    if matches!(event, Event::Exit) {
+                        app.desktop.close_window();
+                    }
+                    // Left there, it would never change again.
                     app.close_progress();
                     app.save();
                     return Ok(());

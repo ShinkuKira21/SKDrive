@@ -600,13 +600,34 @@ function appChoice(kind, label, about) {
   return `<div class="mt-6 flex flex-wrap items-center gap-3"><div class="mr-auto"><label for="${kind}-app" class="font-medium">${label}</label><p class="text-mute">${about}</p></div>
     <select id="${kind}-app" data-app="${kind}" class="w-56 rounded-lg border border-line bg-raised px-3 py-2 hover:bg-hover"><option value="">System default${standard ? ` (${esc(standard)})` : ''}</option>${list.map(a => `<option value="${esc(a.id)}" ${a.id === chosen ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select></div>`;
 }
+let background = null; // SKDrive's background program: installed, on at sign-in, and running
+async function findBackground() {
+  const now = await invoke('background').catch(() => null);
+  if (JSON.stringify(now) === JSON.stringify(background)) return;
+  background = now;
+  if (place.view === 'settings') drawSettings();
+}
+async function setBackground(on) {
+  $('background').disabled = true;
+  try { await invoke('set_background', { on }); }
+  catch (e) { toast(`It couldn’t be turned ${on ? 'on' : 'off'}. ${e?.detail || ''}`); }
+  background = null; await findBackground();
+  if (place.view === 'settings') $('background')?.focus({ focusVisible: false });
+}
+function backgroundSwitch() {
+  const { installed, on, running } = background || {};
+  const about = !background ? '' : !installed ? 'SKDrive’s background program isn’t installed on this PC' : on && !running ? 'Not running now. It starts when you next sign in' : 'Shows upload notifications, upload states and the top bar icon';
+  return `<div class="mt-6 flex items-center gap-3"><div class="mr-auto"><label for="background" class="font-medium">Start at sign-in and run in the background</label><p id="background-about" class="text-mute">${about}</p><p class="text-mute">Turning this off doesn’t stop your drives. They still start and upload</p></div>
+    <input type="checkbox" role="switch" id="background" aria-describedby="background-about" ${on ? 'checked' : ''} ${installed ? '' : 'disabled'} class="relative h-6 w-11 shrink-0 appearance-none rounded-full border border-line bg-raised transition-colors before:absolute before:top-0.5 before:left-0.5 before:size-4.5 before:rounded-full before:bg-mute before:transition-transform checked:bg-accent checked:before:translate-x-5 checked:before:bg-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-50"></div>`;
+}
 function drawSettings() {
   const now = window.theme.get();
   $('main').innerHTML = `<div class="min-h-0 flex-1 overflow-auto px-6 py-6"><div class="mx-auto max-w-xl">
     <div role="radiogroup" aria-labelledby="theme-label" class="flex flex-wrap items-center gap-3"><span id="theme-label" class="mr-auto font-medium">Appearance</span><div class="flex rounded-lg border border-line bg-raised p-0.5">${[['system', 'System'], ['light', 'Light'], ['dark', 'Dark']].map(([v, t]) => `<label class="rounded-md px-3 py-1.5 text-mute has-checked:bg-sel has-checked:text-ink has-focus-visible:outline-2 has-focus-visible:outline-accent"><input type="radio" name="theme" value="${v}" ${now === v ? 'checked' : ''} class="sr-only">${t}</label>`).join('')}</div></div>
-    ${appChoice('files', 'File explorer', 'Used by Open, for folders')}${appChoice('terminal', 'Terminal', 'Used by Open in Terminal')}
+    ${appChoice('files', 'File explorer', 'Used by Open, for folders')}${appChoice('terminal', 'Terminal', 'Used by Open in Terminal')}${backgroundSwitch()}
     ${problems.length ? `<h2 class="mt-9 text-[15px] font-semibold">Drives SKDrive can’t use</h2><ul class="mt-2 space-y-2">${problems.map(p => `<li><span class="block font-medium">${esc(p.service)}</span><span class="text-mute">${esc(p.reason)}</span></li>`).join('')}</ul>` : ''}</div></div>`;
   $('main').querySelectorAll('[name=theme]').forEach(r => r.onchange = () => window.theme.set(r.value));
+  $('background').onchange = e => setBackground(e.target.checked);
   $('main').querySelectorAll('[data-app]').forEach(s => s.onchange = () => localStorage.setItem(`${s.dataset.app}-app`, s.value));
 }
 
@@ -632,7 +653,7 @@ function toast(text) {
 /* ---------- wiring ---------- */
 $('back').onclick = () => step(back, forward); $('forward').onclick = () => step(forward, back); $('up').onclick = goUp;
 $('tray').onclick = () => place.view !== 'transfers' && go({ view: 'transfers' });
-$('nav-settings').onclick = () => { if (place.view !== 'settings') go({ view: 'settings' }); findApps(); };
+$('nav-settings').onclick = () => { if (place.view !== 'settings') go({ view: 'settings' }); findApps(); findBackground(); };
 $('details').onclick = () => { panelOpen = !panelOpen; drawPanel(); drawRows(); };
 $('drives').onclick = e => { const b = e.target.closest('button'); if (b) b.dataset.drive !== undefined ? go({ drive: b.dataset.drive }) : $('nav-settings').click(); };
 $('crumb').onclick = e => { const b = e.target.closest('button'); if (b) go({ path: b.dataset.path }); };

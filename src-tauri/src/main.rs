@@ -363,6 +363,39 @@ fn follow_uploads(app: AppHandle) {
     });
 }
 
+#[derive(Serialize)]
+struct Background {
+    installed: bool,
+    /// Starts at sign-in.
+    on: bool,
+    running: bool,
+}
+
+#[tauri::command]
+async fn background() -> Result<Background, Trouble> {
+    away(|| {
+        let ask = |question: &str| -> std::io::Result<String> {
+            let out = Command::new("systemctl").args(["--user", question, SERVICE]).output()?;
+            Ok(String::from_utf8_lossy(&out.stdout).trim().into())
+        };
+        let enabled = ask("is-enabled")?;
+        // It says nothing at all when systemd can't be asked.
+        Ok(Background { installed: !matches!(&*enabled, "" | "not-found"), on: enabled == "enabled", running: ask("is-active")? == "active" })
+    })
+    .await
+}
+
+/// Turns SKDrive's background program on or off, now and at sign-in. The drives have services of
+/// their own, which this never touches.
+#[tauri::command]
+async fn set_background(on: bool) -> Result<(), Trouble> {
+    away(move || {
+        let out = Command::new("systemctl").args(["--user", if on { "enable" } else { "disable" }, "--now", SERVICE]).output()?;
+        if out.status.success() { Ok(()) } else { Err(Trouble::Other(String::from_utf8_lossy(&out.stderr).trim().into())) }
+    })
+    .await
+}
+
 /// Only ever run because someone pressed the button (rule 5 of the link's design).
 #[tauri::command]
 async fn start_background() -> Result<(), Trouble> {
@@ -396,7 +429,7 @@ fn main() {
     let Some(_only) = instance::claim() else { return };
     tauri::Builder::default()
         .manage(App::default())
-        .invoke_handler(tauri::generate_handler![drives, list, open_file, stop_opening, download, rename_item, delete_item, installed_apps, open_outside, follow_uploads, start_background])
+        .invoke_handler(tauri::generate_handler![drives, list, open_file, stop_opening, download, rename_item, delete_item, installed_apps, open_outside, follow_uploads, background, set_background, start_background])
         .setup(|app| {
             instance::ready(app.handle().clone());
             Ok(())
