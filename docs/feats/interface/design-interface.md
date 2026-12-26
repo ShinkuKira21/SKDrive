@@ -41,6 +41,21 @@ and what the upload states mean belongs to [Upload status](../upload-status/desi
 The window has a dark and a light theme, and follows the system setting. In a narrow window
 the sidebar shrinks to icons, and the details panel starts closed and opens over the list.
 
+## Logo and icon
+
+Chosen by the maintainer on 26 December 2026.
+
+| Version | Where it is used |
+| --- | --- |
+| Logo: a penguin on a cloud, holding a folder with a gold phoenix | App icon above 32 pixels, the sidebar and the README |
+| Small icon: the penguin's head on the cloud | App icon at 32 pixels and below, and the narrow sidebar. The logo's details blur at that size |
+| Name: the SKDrive lettering, brighter on dark and deeper on light | The sidebar and the README |
+
+- `src-tauri/install.sh` builds the window and adds it to the app menu for one user, with its icons.
+  `--remove` undoes it.
+- The logo never carries a tick. In SKDrive a tick means a file is on Google, and the logo is always showing.
+- The pictures were drafted with the Juggernaut XL v9 image model, then redrawn as vector shapes.
+
 ## Browsing
 
 - One click selects, and a double-click opens, for files and folders alike. The mockups opened
