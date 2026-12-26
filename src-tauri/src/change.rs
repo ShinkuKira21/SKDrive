@@ -1,11 +1,14 @@
-//! Renames. Everything that changes a file on a drive is in here.
+//! Renames and deletes. Everything that changes a file on a drive is in here.
 //! The rules are in docs/feats/interface/design-interface.md, "Rename and Delete".
 use crate::files::{within, Trouble};
 use rustix::{
     fs::{renameat_with, RenameFlags, CWD},
     io::Errno,
 };
-use std::{fs, io, path::Path};
+use std::{
+    fs, io,
+    path::{Path, PathBuf},
+};
 
 const LONGEST: usize = 255;
 
@@ -31,14 +34,18 @@ fn is_there(path: &Path) -> io::Result<bool> {
     }
 }
 
+/// An item inside the drive, never the drive itself.
+fn item(root: &Path, path: &str) -> Result<PathBuf, Trouble> {
+    if path.is_empty() { Err(Trouble::Missing) } else { within(root, path) }
+}
+
 /// A lost mount leaves an ordinary local folder behind, which must never be touched.
 fn still(connected: &impl Fn() -> bool) -> Result<(), Trouble> {
     if connected() { Ok(()) } else { Err(Trouble::Disconnected) }
 }
 
 pub fn rename(root: &Path, path: &str, name: &str, connected: impl Fn() -> bool) -> Result<(), Trouble> {
-    // An empty path is the drive itself.
-    let from = if path.is_empty() { Err(Trouble::Missing) } else { within(root, path) }?;
+    let from = item(root, path)?;
     if name.is_empty() || name == "." || name == ".." || name.contains(['/', '\0']) || name.len() > LONGEST {
         return Err(Trouble::BadName);
     }
@@ -48,6 +55,17 @@ pub fn rename(root: &Path, path: &str, name: &str, connected: impl Fn() -> bool)
     let renamed = is_there(&to)? && !is_there(&from)?;
     still(&connected)?;
     if renamed { Ok(()) } else { Err(Trouble::Other("The drive still shows the old name".into())) }
+}
+
+/// The window asks the person before calling this.
+pub fn delete(root: &Path, path: &str, connected: impl Fn() -> bool) -> Result<(), Trouble> {
+    let at = item(root, path)?;
+    still(&connected)?;
+    // Links are removed, never followed.
+    if fs::symlink_metadata(&at)?.is_dir() { fs::remove_dir_all(&at)? } else { fs::remove_file(&at)? }
+    let there = is_there(&at)?;
+    still(&connected)?;
+    if there { Err(Trouble::Other("The drive still shows it".into())) } else { Ok(()) }
 }
 
 #[cfg(test)]
@@ -90,9 +108,30 @@ mod tests {
         assert_eq!(names(&t), ["a", "b", "dir"]);
     }
 
+    // Only the path is worked out here. Nothing is deleted, so a mistake could do no harm.
+    #[test]
+    fn a_path_never_means_the_drive_or_anything_outside_it() {
+        for bad in ["", ".", "..", "../x", "a/../../x", "/", "/x"] {
+            assert_eq!(item(Path::new("/drive"), bad), Err(Trouble::Missing), "{bad}");
+        }
+        assert_eq!(item(Path::new("/drive"), "a/b"), Ok("/drive/a/b".into()));
+    }
+
+    #[test]
+    fn deletes_only_what_it_was_given() {
+        let (t, other) = (sample(), sample());
+        std::os::unix::fs::symlink(other.path(), t.path().join("dir/link")).unwrap();
+        delete(t.path(), "dir", || true).unwrap();
+        delete(t.path(), "a", || true).unwrap();
+        assert_eq!(names(&t), ["b"]);
+        assert_eq!(names(&other), ["a", "b", "dir"]);
+        assert_eq!(delete(t.path(), "a", || true), Err(Trouble::Missing));
+    }
+
     #[test]
     fn a_lost_drive_changes_nothing() {
         let t = sample();
+        assert_eq!(delete(t.path(), "a", || false), Err(Trouble::Disconnected));
         assert_eq!(rename(t.path(), "a", "z", || false), Err(Trouble::Disconnected));
         assert_eq!(names(&t), ["a", "b", "dir"]);
     }

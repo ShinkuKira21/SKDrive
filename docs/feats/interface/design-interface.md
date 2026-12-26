@@ -123,17 +123,17 @@ chosen to begin with, and names the app when it can. If a chosen app is removed,
 
 ## Right-click menu
 
-Built so far, on 26 December 2026: every way to open, Download and Rename. Policy and Delete join the menu when they
-are built.
+Built so far, on 26 December 2026: every way to open, Download, Rename and Delete. Policy joins the menu when it
+is built.
 
 | Right-click on | Menu |
 | --- | --- |
 | A folder | Open in SKDrive (Enter), Open in the file explorer, Open in Terminal, Open with VS Code |
 | A file | Open (Enter), Open with…, Open with VS Code, then the folder it is in: Show Folder in the file explorer, Open in Terminal |
-| Several selected items | Download to Desktop, Download to… |
+| Several selected items | Download to Desktop, Download to…, Delete |
 | Empty space | The open folder: Open in the file explorer, Open in Terminal, Open with VS Code, Refresh (F5) |
 
-The menus for a file and for a folder end with Download to Desktop, Download to… and Rename.
+The menus for a file and for a folder end with Download to Desktop, Download to…, Rename and Delete.
 
 The file explorer is named, such as Open in Files. While a file is downloading to be opened, its menu offers only
 Stop downloading and the choices for its folder. Showing a file's folder does not select the file there yet.

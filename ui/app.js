@@ -309,6 +309,7 @@ function listKeys(e) {
   else if (e.key === 'Escape') choose([]);
   else if (e.key === ' ' && cursor) { selected.has(cursor) ? selected.delete(cursor) : selected.add(cursor); anchor = cursor; changed(); }
   else if (e.key === 'Enter' && selected.size === 1) open([...selected][0]);
+  else if (e.key === 'Delete' && selected.size) askDelete([...selected]);
   else if (e.key === 'F2' && selected.size === 1) startRenaming([...selected][0]);
   else return;
   e.preventDefault();
@@ -357,6 +358,39 @@ async function save(items, choose = false) {
   } catch (t) { toast(troubleText(t, what, 'couldn’t be downloaded')); }
   for (const k of keys) opening.delete(k);
   shownOpening();
+}
+
+/* ---------- deleting ---------- */
+/** Always asks first, and says what could be lost. */
+function askDelete(items) {
+  const at = place, targets = items.filter(i => !opening.has(keyOf(at.drive, pathOf(i)))).map(i => ({ name: i.name, dir: i.dir, path: pathOf(i), is: stateOf(i).is }));
+  if (!targets.length) return;
+  const one = targets.length === 1 && targets[0], waiting = targets.filter(t => ['some', 'waiting', 'uploading', 'retrying'].includes(t.is)), unsure = targets.some(t => ['unknown', 'checking'].includes(t.is));
+  const says = [
+    `${one ? 'It is' : 'They are'} removed from Google Drive, not only from this PC.${targets.some(t => t.dir) ? ' Everything inside a folder goes with it.' : ''}`,
+    waiting.length ? `<strong class="text-warn">${one ? one.dir ? 'Files inside it haven’t' : 'It hasn’t' : 'Some of these haven’t'} finished uploading. This PC may have the only copy, and it can’t be brought back.</strong>`
+      : unsure ? `<strong class="text-warn">SKDrive can’t tell whether ${one && !one.dir ? 'it' : 'everything'} has finished uploading. If not, it can’t be brought back.</strong>` : 'Google usually keeps deleted files in its Trash for 30 days.',
+    `SKDrive can’t tell whether other people share ${one ? 'this' : 'these'}. If they do, they lose ${one ? 'it' : 'them'} too.`];
+  const list = one ? '' : `<ul class="mt-2 max-h-32 overflow-auto text-mute">${targets.slice(0, 50).map(t => `<li class="truncate">${esc(t.name)}</li>`).join('')}${targets.length > 50 ? `<li>And ${(targets.length - 50).toLocaleString()} more</li>` : ''}</ul>`;
+  const d = $('ask');
+  d.innerHTML = `<h2 id="ask-title" class="text-[15px] font-semibold break-words">Delete ${one ? `“${esc(one.name)}”` : plural(targets.length, 'item')}?</h2>${list}${says.map(s => `<p class="mt-2">${s}</p>`).join('')}<div class="mt-5 flex justify-end gap-2"><button class="btn" data-ask="no">Cancel</button><button class="btn btn-bad" data-ask="yes">Delete</button></div>`;
+  d.onclick = e => { const b = e.target.closest('[data-ask]'); if (!b) return; d.close(); if (b.dataset.ask === 'yes') remove(at, targets); };
+  d.onclose = () => $('list')?.focus({ focusVisible: false });
+  d.showModal(); d.querySelector('[data-ask=no]').focus();
+}
+async function remove(at, targets) {
+  const keys = targets.map(t => keyOf(at.drive, t.path)), failed = [];
+  for (const k of keys) opening.set(k, { percent: null, text: 'Deleting', icon: 'trash' });
+  shownOpening();
+  for (const [n, t] of targets.entries()) {
+    try { await invoke('delete_item', { drive: at.drive, path: t.path }); } catch (e) { failed.push([t, e]); }
+    opening.delete(keys[n]);
+  }
+  const done = targets.length - failed.length;
+  if (done) toast(`Deleted ${targets.length === 1 ? targets[0].name : plural(done, 'item')}`);
+  if (failed.length) toast(`${troubleText(failed[0][1], failed[0][0].name, 'couldn’t be deleted')}${failed.length > 1 ? `. ${failed.length - 1} more couldn’t be deleted` : ''}`);
+  shownOpening();
+  await relist(at);
 }
 
 let renaming = null, moving = false; // the item being renamed, and whether its box is being put back after a redraw
@@ -430,7 +464,7 @@ function drawPanel() {
   if (!one || busy || menuFor !== keyOf(place.drive, pathOf(one))) menuFor = null;
   const html = `<div class="flex items-center gap-3 p-5">${icon(t[1], `text-4xl ${t[2]}`, true)}<div class="min-w-0 flex-1"><h2 class="text-[15px] leading-snug font-semibold break-words">${esc(title)}</h2><p class="text-mute">${about}</p></div></div>
     ${one || !items.length ? `<div class="relative flex gap-2 px-5 pb-5">${busy && (busy.percent !== null || busy.saving) ? '<button class="btn flex-1" data-act="stop">Stop</button>' : one ? openButton(one) : '<button class="btn btn-main flex-1" data-act="open">Open</button>'}<button class="btn flex-1" data-act="terminal">Open in Terminal</button></div>` : ''}
-    ${items.length ? `<div class="flex gap-2 px-5 pb-5 ${one ? '-mt-3' : ''}"><button class="btn flex-1" data-act="save" ${busy ? 'disabled' : ''}>Download</button>${one ? `<button class="btn flex-1" data-act="rename" ${busy ? 'disabled' : ''}>Rename</button>` : ''}</div>` : ''}
+    ${items.length ? `<div class="flex gap-2 px-5 pb-5 ${one ? '-mt-3' : ''}"><button class="btn flex-1" data-act="save" ${busy ? 'disabled' : ''}>Download</button>${one ? `<button class="btn flex-1" data-act="rename" ${busy ? 'disabled' : ''}>Rename</button>` : ''}<button class="btn flex-1 text-bad" data-act="delete" ${busy ? 'disabled' : ''}>Delete</button></div>` : ''}
     <section class="border-t border-line p-5" aria-label="Upload status">${statusBox(items)}</section>
     ${one ? `<dl class="border-t border-line p-5"><dt class="text-xs text-mute">Modified</dt><dd>${one.modified ? new Date(one.modified).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : 'Unknown'}</dd></dl>` : items.length ? '' : '<p class="border-t border-line p-5 text-mute">Click a file or folder to see its details. Double-click to open it.</p>'}`;
   if (p.dataset.now === html) return;
@@ -442,6 +476,7 @@ $('panel').onclick = e => {
   const act = e.target.closest('[data-act]')?.dataset.act, i = [...selected][0];
   const path = i ? pathOf(i) : place.path, what = i?.name || base(place.path) || driveNow()?.label || 'The drive';
   if (act === 'save') return save([...selected]);
+  if (act === 'delete') return askDelete([...selected]);
   if (act === 'rename') return startRenaming(i);
   if (act === 'open') i && !i.dir ? open(i) : openOutside('files', path, what);
   if (act === 'terminal') openOutside('terminal', path, what);
@@ -462,8 +497,9 @@ function showActions(i, x, y) {
   const files = text => ['folder-open', `${text} in ${esc(explorer())}`, '', () => openOutside('files', path, what)], terminal = ['terminal-window', 'Open in Terminal', '', () => openOutside('terminal', path, what)];
   const code = hasCode && !busy && ['code', 'Open with VS Code', '', () => open(i || { name: '', dir: true }, 'code', what)];
   const keep = items => [['download-simple', 'Download to Desktop', 'Ctrl+D', () => save(items)], ['folder-simple', 'Download to…', '', () => save(items, true)]];
-  const change = i && !busy && [...keep([i]), ['pencil-simple', 'Rename', 'F2', () => startRenaming(i)]];
-  const groups = several ? [keep(several)] : !i ? [[files('Open'), terminal, code], [['arrow-clockwise', 'Refresh', 'F5', refresh]]]
+  const bin = items => ['trash', 'Delete', 'Del', () => askDelete(items)];
+  const change = i && !busy && [...keep([i]), ['pencil-simple', 'Rename', 'F2', () => startRenaming(i)], bin([i])];
+  const groups = several ? [[...keep(several), bin(several)]] : !i ? [[files('Open'), terminal, code], [['arrow-clockwise', 'Refresh', 'F5', refresh]]]
     : i.dir ? [[['folder', 'Open in SKDrive', 'Enter', () => open(i)], files('Open'), terminal, code], change || []]
       : [busy ? [stop] : [['arrow-square-out', 'Open', 'Enter', () => open(i)], ['app-window', 'Open with…', '', () => open(i, 'chooser')], code], [files('Show Folder'), terminal], change || []];
   actions = groups.flat().filter(Boolean);

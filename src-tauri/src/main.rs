@@ -45,7 +45,7 @@ struct App {
     checks: AtomicU64,
     /// Goes up when the page is loaded again, so the earlier page's link ends.
     page: AtomicU64,
-    /// Downloads and renames that are running.
+    /// Downloads, renames and deletes that are running.
     busy: AtomicUsize,
 }
 
@@ -296,6 +296,18 @@ async fn rename_item(app: AppHandle, drive: String, path: String, name: String) 
     .await
 }
 
+/// Deletes one item. The page asks the person first.
+#[tauri::command]
+async fn delete_item(app: AppHandle, drive: String, path: String) -> Result<(), Trouble> {
+    away(move || {
+        let state = app.state::<App>();
+        let _busy = Busy::new(&state);
+        let mount = state.mount(&drive)?;
+        change::delete(&mount.path, &path, || is_connected(&mount.path))
+    })
+    .await
+}
+
 #[tauri::command]
 fn stop_opening(state: State<App>, drive: String, path: String) {
     if let Some(stop) = lock(&state.opening).get(&(drive, path)) {
@@ -365,7 +377,7 @@ async fn start_background() -> Result<(), Trouble> {
     .await
 }
 
-/// Stops downloads, so they can clear away their unfinished copies, and lets a rename finish.
+/// Stops downloads, so they can clear away their unfinished copies, and lets a rename or delete finish.
 fn close_tidily(window: Window) {
     let _ = window.hide();
     thread::spawn(move || {
@@ -384,7 +396,7 @@ fn main() {
     let Some(_only) = instance::claim() else { return };
     tauri::Builder::default()
         .manage(App::default())
-        .invoke_handler(tauri::generate_handler![drives, list, open_file, stop_opening, download, rename_item, installed_apps, open_outside, follow_uploads, start_background])
+        .invoke_handler(tauri::generate_handler![drives, list, open_file, stop_opening, download, rename_item, delete_item, installed_apps, open_outside, follow_uploads, start_background])
         .setup(|app| {
             instance::ready(app.handle().clone());
             Ok(())

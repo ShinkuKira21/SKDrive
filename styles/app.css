@@ -24,5 +24,6 @@
   .nav { @apply flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-mute hover:bg-hover hover:text-ink max-[760px]:justify-center max-[760px]:px-0 aria-[current=page]:bg-sel aria-[current=page]:font-medium aria-[current=page]:text-ink; }
   .btn { @apply flex items-center justify-center gap-2 rounded-lg border border-line bg-raised px-3 py-2 font-medium whitespace-nowrap hover:bg-hover active:translate-y-px disabled:pointer-events-none disabled:opacity-50; }
   .menu-item { @apply flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left hover:bg-hover; }
+  .btn-bad { @apply border-transparent bg-[#b9252f] text-white hover:bg-[#9c1d26]; }
   .btn-main { @apply border-transparent bg-[#1f5fce] text-white hover:bg-[#184fae]; }
 }

@@ -42,7 +42,7 @@ impl Window {
     fn quit(&self) -> fdo::Result<()> {
         let Some(app) = APP.get() else { return Err(fdo::Error::Failed("SKDrive is still starting".into())) };
         if app.state::<crate::App>().is_busy() {
-            return Err(fdo::Error::Failed("A download or rename is still running".into()));
+            return Err(fdo::Error::Failed("A download, rename or delete is still running".into()));
         }
         app.get_webview_window("main").map_or(Ok(()), |w| w.close()).map_err(|e| fdo::Error::Failed(e.to_string()))
     }

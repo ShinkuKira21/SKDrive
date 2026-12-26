@@ -193,7 +193,7 @@ try {
     const right = async (x, y) => wd('POST', `/session/${id}/actions`, { actions: [{ type: 'pointer', id: 'm', parameters: { pointerType: 'mouse' }, actions: [{ type: 'pointerMove', x, y, duration: 0 }, { type: 'pointerDown', button: 2 }, { type: 'pointerUp', button: 2 }] }] });
     const on = async name => { const r = await until(name, () => row(name)); await right(r.x, r.y); }, pick = name => js(`[...document.querySelectorAll('#menu [role=menuitem]')].find(e => e.querySelector('span').innerText === arguments[0]).click()`, name);
     const gone = () => js(`return document.getElementById('menu').classList.contains('hidden')`), inside = () => js(`const b=document.getElementById('menu').getBoundingClientRect(); return b.left>=0&&b.top>=0&&b.right<=innerWidth&&b.bottom<=innerHeight`);
-    const change = ['Download to Desktop', 'Download to…', 'Rename'];
+    const change = ['Download to Desktop', 'Download to…', 'Rename', 'Delete'];
     await click('Budget.ods'); await on('Documents'); assert.deepEqual(await items(), ['Open in SKDrive', 'Open in Test Files', 'Open in Terminal', 'Open with VS Code', ...change]);
     assert.equal((await row('Documents')).on, 'true'); assert.equal((await row('Budget.ods')).on, 'false'); assert(await inside()); await shot('12-right-click');
     await pick('Open in Terminal'); await until('the terminal', () => last() === `default terminal|${at('Demo Drive/Documents')}|`); assert(await gone());
@@ -207,7 +207,7 @@ try {
     await click('Report 2.pdf'); await js(`document.getElementById('list').dispatchEvent(new KeyboardEvent('keydown', { key: 'ContextMenu', bubbles: true, cancelable: true }))`); assert.equal((await items())[0], 'Open'); await click('Documents'); assert(await gone(), 'clicking elsewhere closes it');
     await js(`document.querySelector('[data-more]').click()`); assert.equal((await items())[0], 'Open in SKDrive'); assert(await inside()); await type(KEY.esc);
     await right(970, 750); assert(await inside(), 'it fits in the corner'); await type(KEY.esc);
-    await click('Budget.ods'); await click('Report 2.pdf', 1, KEY.ctrl); await on('Budget.ods'); assert.deepEqual(await items(), ['Download to Desktop', 'Download to…']); assert.equal((await row('Report 2.pdf')).on, 'true', 'both stay selected'); await type(KEY.esc);
+    await click('Budget.ods'); await click('Report 2.pdf', 1, KEY.ctrl); await on('Budget.ods'); assert.deepEqual(await items(), ['Download to Desktop', 'Download to…', 'Delete']); assert.equal((await row('Report 2.pdf')).on, 'true', 'both stay selected'); await type(KEY.esc);
   });
   const clear = () => js(`document.getElementById('toasts').replaceChildren()`), key = (key, more = {}) => js(`document.getElementById('list').dispatchEvent(new KeyboardEvent('keydown', { key: arguments[0], bubbles: true, cancelable: true, ...arguments[1] }))`, key, more), same = (a, b) => assert(readFileSync(at(a)).equals(readFileSync(at(b))), `${a} differs from ${b}`);
   await check('Download copies files and folders whole, keeps what is there, and can be stopped', async () => {
@@ -231,6 +231,16 @@ try {
     await click('Pictures'); await press('#panel [data-act=rename]'); await until('the box', typed); await save('Photos'); await until('the folder', () => row('Photos')); assert(existsSync(at('remote/Photos/Holiday/beach.jpg')));
     writeFileSync(at('moving'), Buffer.alloc(18e6, 5)); copyFileSync(at('moving'), at('Demo Drive/Moving.bin')); await until('it is listed', async () => { await key('F5'); return row('Moving.bin'); }); await upload('Moving.bin', /Uploading \d/); await f2('Moving.bin'); await save('Moved.bin');
     await until('the new name', () => row('Moved.bin')); await upload('Moved.bin', 'On Google', 25000); same('remote/Moved.bin', 'moving'); assert(!existsSync(at('remote/Moving.bin')), 'the old name is gone');
+  });
+  await check('Delete always asks, warns about unfinished uploads, and removes only what was chosen', async () => {
+    const ask = () => js(`const d = document.getElementById('ask'); return d.open ? d.innerText : ''`), answer = a => press(`[data-ask=${a}]`), left = () => readdirSync(at('remote')).sort();
+    put('Old.txt', 500); put('Old folder/a/b.txt', 500); put('Two.txt', 5); await until('they are listed', async () => { await key('F5'); return await row('Old.txt') && row('Two.txt'); }); const before = left();
+    await click('Old.txt'); await key('Delete'); await says('the question', ask, /Delete “Old.txt”\?[\s\S]*not only from this PC[\s\S]*other people share/); assert.equal(await js(`return document.activeElement.dataset.ask`), 'no', 'Cancel is ready first'); await shot('16-delete');
+    await type(KEY.enter); assert.equal(await ask(), ''); await key('Delete'); await until('it asks again', ask); await type(KEY.esc); await until('it closed', async () => !(await ask())); await sleep(300); assert.deepEqual(left(), before, 'nothing was deleted');
+    await clear(); await press('#panel [data-act=delete]'); await until('the question', ask); await answer('yes'); await says('done', toasts, 'Deleted Old.txt'); assert.deepEqual(left(), before.filter(n => n !== 'Old.txt')); await until('it left the list', async () => !(await row('Old.txt')));
+    await clear(); await click('Old folder'); await click('Two.txt', 1, KEY.ctrl); await key('Delete'); await says('both named', ask, /Delete 2 items\?[\s\S]*Old folder[\s\S]*Two.txt[\s\S]*Everything inside/); await answer('yes'); await says('both', toasts, 'Deleted 2 items'); assert.deepEqual(left(), before.filter(n => !n.startsWith('Old') && n !== 'Two.txt'));
+    copyFileSync(at('source.zip'), at('Demo Drive/Unsent.zip')); await until('it is listed', async () => { await key('F5'); return row('Unsent.zip'); }); await upload('Unsent.zip', /Waiting|Uploading/); await click('Unsent.zip'); await key('Delete'); await says('the warning', ask, /only copy/); await shot('17-delete-unsent'); await answer('yes');
+    await until('it left the list', async () => !(await row('Unsent.zip'))); await sleep(4000); assert(!existsSync(at('remote/Unsent.zip')), 'it never uploads');
   });
   await check('10,000 files stay quick, with few rows drawn', async () => {
     const t = Date.now(); await click('Large folder', 2); await until('the list', async () => (await heading()) === 'Large folder' && (await names()).length); const took = Date.now() - t;
