@@ -252,7 +252,7 @@ fn run() -> Result<(), Box<dyn Error>> {
         saved: Saved::load(&saved_at)?,
         saved_at,
         unsaved: false,
-        desktop: Desktop::connect(events)?,
+        desktop: Desktop::connect(events.clone())?,
         found: Found::default(),
         trouble: HashMap::new(),
         last_text: None,
@@ -261,7 +261,7 @@ fn run() -> Result<(), Box<dyn Error>> {
     };
     app.open_link(&folders);
     app.look_for_mounts(&folders);
-    let tray = tray::start();
+    let tray = tray::start(events);
     let mut looked = Instant::now();
 
     loop {
@@ -282,6 +282,12 @@ fn run() -> Result<(), Box<dyn Error>> {
         while let Ok(event) = inbox.recv_timeout(next.saturating_duration_since(Instant::now())) {
             match event {
                 Event::Dismissed(id) => app.dismissed(id),
+                Event::Exit => {
+                    app.desktop.close_window();
+                    app.close_progress();
+                    app.save();
+                    return Ok(());
+                }
                 Event::Lost => return Err("the desktop session ended".into()),
             }
         }

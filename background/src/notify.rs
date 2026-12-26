@@ -19,6 +19,8 @@ const DISMISSED: u32 = 2;
 /// What can wake the main loop early.
 pub enum Event {
     Dismissed(u32),
+    /// Exit was chosen in the icon's menu.
+    Exit,
     /// The desktop session's message bus has gone.
     Lost,
 }
@@ -90,6 +92,18 @@ impl Desktop {
     /// A new notification, with a banner.
     pub fn announce(&self, text: &Text, icon: &str) -> zbus::Result<()> {
         self.send(text, 0, icon, NORMAL, false).map(drop)
+    }
+
+    /// Asks SKDrive's window to close. It isn't started if it is closed, and may refuse while it is busy.
+    pub fn close_window(&self) {
+        const NAME: &str = "io.github.shinkukira21.SKDrive";
+        let bus = DBusProxy::new(&self.bus);
+        let name = NAME.try_into().map_err(zbus::Error::from);
+        if bus.and_then(|b| Ok(b.name_has_owner(name?)?)).unwrap_or(false) {
+            if let Err(e) = self.bus.call_method(Some(NAME), "/io/github/shinkukira21/SKDrive", Some(NAME), "Quit", &()) {
+                eprintln!("the window didn't close: {e}");
+            }
+        }
     }
 
     pub fn close(&self, shown: &Shown) -> zbus::Result<()> {
