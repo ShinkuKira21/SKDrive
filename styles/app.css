@@ -1,0 +1,27 @@
+/* Build with `npm run css` after changing this or any class in ui/. The result is committed. */
+@import "tailwindcss" source(none);
+@import "./icons.css";
+@source "../ui/index.html";
+@source "../ui/app.js";
+@custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *));
+@theme inline {
+  --font-sans: "Adwaita Sans", Cantarell, system-ui, sans-serif;
+  --color-bg: var(--bg); --color-side: var(--side); --color-raised: var(--raised); --color-hover: var(--hover); --color-sel: var(--sel);
+  --color-line: var(--line); --color-ink: var(--ink); --color-mute: var(--mute); --color-accent: var(--accent); --color-warn: var(--warn); --color-good: var(--good); --color-bad: var(--bad);
+}
+@layer base {
+  :root { color-scheme: light; --bg:#fdfdfe; --side:#f1f4f8; --raised:#f6f8fb; --hover:#ebeff5; --sel:#d9e7fd; --line:#dde2ea; --ink:#1a202a; --mute:#566072; --accent:#1d5fd1; --warn:#935200; --good:#17703f; --bad:#b9252f; }
+  [data-theme=dark] { color-scheme: dark; --bg:#10151d; --side:#0b0f15; --raised:#171d28; --hover:#1b2230; --sel:#213a5e; --line:#263041; --ink:#e7ebf2; --mute:#98a3b5; --accent:#78adff; --warn:#f5b850; --good:#62cf93; --bad:#ff8d8d; }
+  button:not(:disabled), label:has(input:not(:disabled)) { cursor: pointer; }
+  button { transition: background-color .12s, color .12s; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+}
+@layer components {
+  .cols { @apply grid grid-cols-[minmax(0,1fr)_150px] items-center gap-3 @xl:grid-cols-[minmax(0,1fr)_160px_84px] @2xl:grid-cols-[minmax(0,1fr)_160px_84px_96px]; }
+  .c-size { @apply hidden whitespace-nowrap @xl:block; }
+  .c-date { @apply hidden whitespace-nowrap @2xl:block; }
+  .tool { @apply grid size-9 shrink-0 place-items-center rounded-lg text-lg text-mute hover:bg-hover hover:text-ink disabled:opacity-35 disabled:hover:bg-transparent aria-pressed:bg-hover aria-pressed:text-ink; }
+  .nav { @apply flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-mute hover:bg-hover hover:text-ink max-[760px]:justify-center max-[760px]:px-0 aria-[current=page]:bg-sel aria-[current=page]:font-medium aria-[current=page]:text-ink; }
+  .btn { @apply flex items-center justify-center gap-2 rounded-lg border border-line bg-raised px-3 py-2 font-medium whitespace-nowrap hover:bg-hover active:translate-y-px; }
+  .btn-main { @apply border-transparent bg-[#1f5fce] text-white hover:bg-[#184fae]; }
+}

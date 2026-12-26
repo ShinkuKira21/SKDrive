@@ -1,0 +1,436 @@
+// The SKDrive window: drives, browsing, the upload column, the details panel and Transfers.
+// What it does is described in docs/feats/interface/design-interface.md.
+import { Picture, sorted, size, time } from './states.js';
+
+const { invoke } = window.__TAURI__.core, { listen } = window.__TAURI__.event;
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const icon = (name, classes = '', fill) => `<i class="${fill ? 'ph-fill' : 'ph'} ph-${name} ${classes}" aria-hidden="true"></i>`;
+const plural = (n, word) => `${n.toLocaleString()} ${word}${n === 1 ? '' : 's'}`;
+const join = (folder, name) => folder ? `${folder}/${name}` : name;
+const parent = path => path.slice(0, Math.max(0, path.lastIndexOf('/')));
+const base = path => path.slice(path.lastIndexOf('/') + 1);
+const day = ms => {
+  const d = new Date(ms), now = new Date(), days = Math.round((new Date(now).setHours(0, 0, 0, 0) - new Date(d).setHours(0, 0, 0, 0)) / 864e5);
+  if (!ms) return '';
+  return days === 0 ? 'Today' : days === 1 ? 'Yesterday' : d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', ...(d.getFullYear() !== now.getFullYear() && { year: 'numeric' }) });
+};
+
+const TYPES = [
+  [/\.(jpe?g|png|gif|webp|svg|heic|bmp|tiff?)$/i, 'file-image', 'text-emerald-600 dark:text-emerald-400', 'Image'],
+  [/\.(mp4|mov|mkv|webm|avi)$/i, 'file-video', 'text-fuchsia-600 dark:text-fuchsia-400', 'Video'],
+  [/\.(mp3|flac|wav|ogg|m4a|opus)$/i, 'file-audio', 'text-violet-600 dark:text-violet-400', 'Audio'],
+  [/\.pdf$/i, 'file-pdf', 'text-red-600 dark:text-red-400', 'PDF document'],
+  [/\.(zip|7z|rar|tar|gz|xz|zst)$/i, 'file-zip', 'text-amber-600 dark:text-amber-400', 'Archive'],
+  [/\.(ods|xlsx?|csv)$/i, 'file-xls', 'text-green-600 dark:text-green-400', 'Spreadsheet'],
+  [/\.(odp|pptx?)$/i, 'file-ppt', 'text-orange-600 dark:text-orange-400', 'Presentation'],
+  [/\.(odt|docx?|rtf)$/i, 'file-doc', 'text-blue-600 dark:text-blue-400', 'Document'],
+  [/\.(html?|css|jsx?|tsx?|rs|py|sh|c|cpp|h|java|go|json|toml|ya?ml)$/i, 'file-code', 'text-sky-600 dark:text-sky-400', 'Code'],
+  [/\.(txt|md|log)$/i, 'file-text', 'text-mute', 'Text file'],
+];
+const FOLDER = [0, 'folder', 'text-[#4d8df0]', 'Folder'], FILE = [0, 'file', 'text-mute', 'File'];
+const typeOf = i => i.dir ? FOLDER : TYPES.find(t => t[0].test(i.name)) || FILE;
+
+/* ---------- state ---------- */
+const picture = new Picture();
+let drives = [], problems = [], found = false;
+let place = { view: 'files', drive: null, path: '' }, back = [], forward = [];
+let folder = { is: 'loading', items: [] }, visit = 0, refreshing = false;
+let query = '', sort = ['name', false], shown = null; // `shown` is the sorted, filtered list
+let selected = new Set, cursor = null, anchor = null, panelOpen = innerWidth > 860, nextId = 0;
+const opening = new Map; // drive and path -> what is happening
+
+const driveNow = () => drives.find(d => d.id === place.drive);
+const pathOf = i => join(place.path, i.name);
+const keyOf = (drive, path) => `${drive}\n${path}`;
+const stateOf = i => i.dir ? picture.folder(place.drive, pathOf(i), i.listedAt) : picture.file(place.drive, pathOf(i), i.listedAt);
+const rows = () => shown ??= sorted(folder.items.filter(i => i.name.toLowerCase().includes(query.toLowerCase())), ...sort, stateOf);
+
+/* ---------- words for each state ---------- */
+const troubleText = (t, what) => ({
+  disconnected: `${what} can’t be reached. The drive is disconnected`,
+  slow: `The drive isn’t answering. Try again in a moment`,
+  missing: `${what} isn’t there any more`,
+  stopped: `Download stopped`,
+  no_room: `Not enough space on this PC to download ${what}. It needs ${size(t?.detail?.needed || 0)}, and ${size(t?.detail?.free || 0)} is free`,
+  no_app: `No app could open ${what}`,
+})[t?.kind] || `${what} couldn’t be opened. ${t?.detail || t || ''}`;
+
+function cell(i) {
+  const say = (name, colour, text) => `<span class="flex items-center gap-1.5 ${colour}">${icon(name, 'text-base')}<span class="truncate tabular-nums">${text}</span></span>`;
+  const busy = opening.get(keyOf(place.drive, pathOf(i)));
+  if (busy) return say(busy.percent === null ? 'arrow-square-out' : 'cloud-arrow-down', 'font-medium text-accent', busy.percent === null ? 'Opening' : `Downloading ${busy.percent}%`);
+  const s = stateOf(i);
+  switch (s.is) {
+    case 'some': return say('cloud-arrow-up', 'font-medium text-warn', `${s.waiting.toLocaleString()} not on Google`);
+    case 'waiting': return say('clock', 'font-medium text-warn', 'Waiting');
+    case 'retrying': return say('warning-circle', 'font-medium text-warn', 'Failed, will retry');
+    case 'uploading': return say('cloud-arrow-up', 'font-medium text-accent', s.percent === null ? 'Uploading' : `Uploading ${s.percent}%`);
+    case 'on_google': return say('cloud-check', 'text-mute', 'On Google');
+    case 'nothing': return say('cloud', 'text-mute', 'Nothing waiting');
+    case 'checking': return '<span class="text-mute">Checking</span>';
+    default: return say('question', 'text-mute', 'Unknown');
+  }
+}
+
+const bar = (percent, more = '') => `<span class="block overflow-hidden rounded-full bg-line ${more}"><span class="block h-full rounded-full bg-accent" style="width:${percent}%"></span></span>`;
+function statusBox(items) {
+  const box = (name, colour, title, text, more = '') => `<div class="flex gap-3">${icon(name, `mt-0.5 text-2xl ${colour}`, true)}<div class="min-w-0 flex-1"><p class="text-[15px] font-semibold">${title}</p><p class="mt-0.5 text-mute">${text}</p>${more}</div></div>`;
+  const here = !items.length;
+  const states = here ? [picture.folder(place.drive, place.path, folder.listedAt)] : items.map(stateOf);
+  const has = is => states.filter(s => s.is === is), one = states.length === 1 && states[0], file = one && !here && !items[0].dir;
+  if (picture.link !== 'on' && picture.link !== 'connecting') return box('cloud-slash', 'text-mute', 'Upload status can’t be checked', 'Keep the originals until it can.');
+  if (driveUnread()) return box('cloud-slash', 'text-mute', 'Upload status can’t be checked', 'SKDrive can’t read what is waiting on this drive. Keep the originals.');
+  if (one?.is === 'uploading') return box('cloud-arrow-up', 'text-accent', one.percent === null ? 'Uploading' : `Uploading, ${one.percent}%`,
+    `Keep the original.${one.left === null ? '' : ` ${time(one.left)[0].toUpperCase()}${time(one.left).slice(1)} left.`}`, one.percent === null ? '' : bar(one.percent, 'mt-2.5 h-1.5'));
+  if (one?.is === 'retrying') return box('warning', 'text-warn', `The upload failed ${one.tries === 1 ? 'once' : `${one.tries} times`}`, 'It will be tried again. It’s only on this PC, so keep the original.');
+  if (one?.is === 'waiting') return box('clock', 'text-warn', 'Waiting to upload', 'It’s only on this PC. Keep the original.');
+  const waiting = states.reduce((n, s) => n + (s.is === 'some' ? s.waiting : ['waiting', 'uploading', 'retrying'].includes(s.is) ? 1 : 0), 0);
+  if (waiting) return box('cloud-arrow-up', 'text-warn', `${plural(waiting, 'file')} not on Google yet`, 'Keep the originals.');
+  if (has('unknown').length) return box('question', 'text-mute', 'Upload status unknown', file ? 'SKDrive can’t confirm it uploaded. Keep the original.' : 'SKDrive can’t confirm that everything here uploaded. Keep the originals.');
+  if (has('checking').length) return box('clock', 'text-mute', 'Checking', 'This takes a few seconds.');
+  if (has('nothing').length) return box('cloud', 'text-mute', 'Nothing waiting', file
+    ? 'No upload is waiting for this file. SKDrive has no record of it uploading, so check it on Google before deleting an original.'
+    : 'No upload is waiting here. SKDrive can’t confirm every file, so check on Google before deleting originals.');
+  return box('cloud-check', 'text-good', 'On Google', file ? 'It’s safe to delete the original.' : 'All of these have uploaded. It’s safe to delete the originals.');
+}
+const driveUnread = () => picture.link === 'on' && picture.drives.get(place.drive)?.read === false;
+
+/* ---------- going places ---------- */
+function go(to, { record = true, select } = {}) {
+  if (record) { back.push(place); forward = []; }
+  place = { view: 'files', drive: place.drive, path: '', ...to };
+  selected.clear(); cursor = anchor = null; query = $('search').value = ''; shown = null;
+  folder = { is: 'loading', items: [] };
+  draw();
+  if (place.view === 'files') load(select);
+}
+const step = (from, to) => { if (!from.length) return; const next = from.pop(); to.push(place); go(next, { record: false }); };
+const goUp = () => place.view === 'files' && place.path && go({ path: parent(place.path) }, { select: base(place.path) });
+
+async function load(select) {
+  const mine = ++visit, { drive, path } = place;
+  if (!drive) return;
+  try {
+    const { items, checks: listedAt } = await invoke('list', { drive, path });
+    if (mine !== visit) return;
+    folder = { is: 'ready', listedAt, items: items.map(i => ({ ...i, listedAt, id: ++nextId })) };
+  } catch (trouble) {
+    if (mine !== visit) return;
+    folder = { is: 'trouble', trouble, items: [] };
+  }
+  shown = null;
+  drawMain(); drawPanel();
+  const it = select !== undefined && rows().find(i => i.name === select);
+  if (it) { choose([it]); reveal(it); }
+  if (document.activeElement === document.body) $('list')?.focus({ focusVisible: false });
+}
+
+/** Lists the open folder again without disturbing anything unless something changed. */
+async function refresh() {
+  if (refreshing || document.hidden || place.view !== 'files' || !['ready', 'trouble'].includes(folder.is)) return;
+  const mine = visit, { drive, path } = place;
+  refreshing = true;
+  try {
+    const { items, checks: listedAt } = await invoke('list', { drive, path });
+    if (mine !== visit) return;
+    const known = new Map(folder.items.map(i => [i.name, i]));
+    const same = (a, b) => a && a.dir === b.dir && a.size === b.size && a.modified === b.modified;
+    if (folder.is === 'ready' && items.length === folder.items.length && items.every(i => same(known.get(i.name), i))) return;
+    // A changed file is as good as new: a scan from before the change says nothing about it.
+    const next = items.map(i => { const k = known.get(i.name); return same(k, i) ? k : { ...i, listedAt, id: k?.id ?? ++nextId }; });
+    const now = new Map(next.map(i => [i.id, i])), keep = i => i && now.get(i.id) || null;
+    selected = new Set([...selected].map(keep).filter(Boolean)); cursor = keep(cursor); anchor = keep(anchor);
+    const top = $('list')?.scrollTop || 0, focused = document.activeElement?.id === 'list';
+    folder = { is: 'ready', listedAt, items: next }; shown = null;
+    drawMain(); drawPanel();
+    if ($('list')) { $('list').scrollTop = top; if (focused) $('list').focus({ focusVisible: false }); }
+  } catch (trouble) {
+    // A slow answer leaves the last good list. Anything else means it can no longer be trusted.
+    if (mine === visit && trouble?.kind !== 'slow' && trouble?.kind !== folder.trouble?.kind) { folder = { is: 'trouble', trouble, items: [] }; shown = null; selected.clear(); cursor = null; drawMain(); drawPanel(); }
+  } finally { refreshing = false; }
+}
+
+async function findDrives() {
+  try {
+    const before = JSON.stringify([drives, problems, found]);
+    ({ drives, problems } = await invoke('drives')); found = true;
+    if (JSON.stringify([drives, problems, found]) === before) return;
+  } catch (e) { found = true; problems = [{ service: 'SKDrive', reason: e?.detail || 'can’t look for drives' }]; }
+  if (place.view === 'files' && !driveNow()) {
+    const first = drives.find(d => d.connected) || drives[0];
+    if (first) return go({ drive: first.id }, { record: false });
+    drawMain();
+  }
+  drawFrame();
+  if (place.view === 'settings') drawSettings();
+  else refresh();
+}
+
+/* ---------- frame ---------- */
+function draw() { drawFrame(); drawMain(); drawPanel(); }
+function drawFrame() {
+  const files = place.view === 'files', d = driveNow();
+  $('drives').innerHTML = drives.map(d => `<button class="nav" data-drive="${esc(d.id)}" title="${esc(d.label)}${d.connected ? '' : ': disconnected'}" ${files && d.id === place.drive ? 'aria-current="page"' : ''}>${icon(d.connected ? 'google-drive-logo' : 'cloud-slash', 'text-lg')}<span class="min-w-0 max-[760px]:sr-only"><span class="block truncate">${esc(d.label)}</span>${d.connected ? '' : '<span class="block text-xs font-normal text-bad">Disconnected</span>'}</span></button>`).join('')
+    + (problems.length ? `<button class="nav" data-problems title="Drives SKDrive can’t use">${icon('warning', 'text-lg text-warn')}<span class="max-[760px]:sr-only">${plural(problems.length, 'drive')} can’t be used</span></button>` : '');
+  $('nav-settings').toggleAttribute('aria-current', false);
+  if (place.view === 'settings') $('nav-settings').setAttribute('aria-current', 'page');
+  $('back').disabled = !back.length; $('forward').disabled = !forward.length; $('up').disabled = !files || !place.path;
+  for (const id of ['searchbox', 'details']) $(id).classList.toggle('hidden!', !files);
+  const parts = place.path ? place.path.split('/') : [], crumbs = [[d?.label || 'SKDrive', ''], ...parts.map((p, i) => [p, parts.slice(0, i + 1).join('/')])];
+  $('crumb').innerHTML = !files ? `<h1 class="px-1.5 font-semibold">${place.view === 'transfers' ? 'Transfers' : 'Settings'}</h1>`
+    : crumbs.map(([name, path], i) => i === crumbs.length - 1 ? `<h1 class="truncate px-1.5 font-semibold">${esc(name)}</h1>` : `<button class="min-w-0 truncate rounded-md px-1.5 py-1 text-mute hover:bg-hover hover:text-ink" data-path="${esc(path)}">${esc(name)}</button>${icon('caret-right', 'shrink-0 text-xs text-mute')}`).join('');
+  drawTray();
+}
+
+const linkText = () => ({
+  connecting: ['Checking uploads', 'This takes a few seconds'],
+  not_running: ['Upload status is off', 'Files show Unknown. Turn it on'],
+  other_version: ['Restart SKDrive', 'It was updated while open'],
+})[picture.link] || ['Can’t check uploads', 'Keep the originals. Trying again'];
+function drawTray() {
+  const t = picture.transfers(), on = picture.link === 'on';
+  const [title, text] = !on ? linkText() : t.count ? [`${plural(t.count, 'file')} not on Google yet`, 'Keep the originals for now']
+    : t.unread && t.unread === picture.drives.size ? ['Can’t check uploads', 'Keep the originals for now'] : ['No uploads waiting', t.unread ? `${plural(t.unread, 'drive')} can’t be checked` : 'See finished uploads'];
+  const care = on ? t.count || (t.unread && t.unread === picture.drives.size) : picture.link !== 'connecting';
+  const html = `<span class="hidden max-[760px]:block">${icon(!on && care ? 'cloud-slash' : t.count ? 'cloud-arrow-up' : 'arrows-down-up', `text-xl ${care ? 'text-warn' : 'text-mute'}`)}<span class="block text-xs tabular-nums">${t.count || ''}</span></span>
+    <span class="block max-[760px]:hidden"><span class="block font-medium">${title}</span><span class="mt-0.5 block text-xs text-mute">${text}</span>${t.count ? `${bar(t.total ? t.sent / t.total * 100 : 0, 'mt-2.5 h-1')}<span class="mt-1.5 block text-xs text-mute">${t.uploading.length} uploading, ${t.waiting.length} waiting</span>` : ''}</span>`;
+  if ($('tray').dataset.now !== html) { $('tray').innerHTML = html; $('tray').dataset.now = html; }
+  $('tray').setAttribute('aria-label', `Transfers: ${title}`);
+  if (place.view === 'transfers') $('tray').setAttribute('aria-current', 'page'); else $('tray').removeAttribute('aria-current');
+}
+
+/* ---------- file list ---------- */
+const note = (name, title, text, more = '') => `<div class="grid flex-1 place-content-center justify-items-center gap-1.5 p-8 text-center">${icon(name, 'mb-1 text-4xl text-mute')}<p class="text-[15px] font-semibold">${title}</p><p class="max-w-xs text-mute">${text}</p>${more}</div>`;
+const ROW = 44, PAD = 6;
+function drawMain() {
+  if (place.view === 'transfers') return drawTransfers();
+  if (place.view === 'settings') return drawSettings();
+  const m = $('main'), name = esc(driveNow()?.label || 'The drive');
+  if (!place.drive) { m.innerHTML = found ? note('google-drive-logo', 'No drives found', 'SKDrive shows Google Drive folders that are mounted on this PC with rclone.') : ''; return; }
+  if (folder.is === 'loading') {
+    m.innerHTML = '<div class="loading space-y-1 p-3 pt-11" role="status" aria-label="Loading folder"></div>';
+    const mine = visit; // A folder that opens at once shouldn't flash grey bars.
+    setTimeout(() => { const l = m.querySelector('.loading'); if (l && mine <= visit) l.innerHTML = '<div class="flex h-10 animate-pulse items-center gap-3 px-3 motion-reduce:animate-none"><span class="size-6 rounded-md bg-hover"></span><span class="h-3 w-40 rounded bg-hover"></span></div>'.repeat(6); }, 200);
+    return;
+  }
+  if (folder.is === 'trouble') {
+    const kind = folder.trouble?.kind, again = '<button id="again" class="btn mt-3">Try again</button>';
+    m.innerHTML = kind === 'disconnected' ? note('cloud-slash', `${name} can’t be reached`, 'This doesn’t mean the folder is empty. Its files show again once the drive reconnects.', again)
+      : kind === 'slow' ? note('clock', `${name} isn’t answering`, 'This doesn’t mean the folder is empty. The drive may be busy, or the internet slow.', again)
+      : kind === 'missing' ? note('folder-open', 'This folder isn’t there any more', 'It may have been renamed, moved or deleted.', again)
+      : note('warning', 'This folder can’t be read', `This doesn’t mean it is empty. ${esc(folder.trouble?.detail || folder.trouble || '')}`, again);
+    $('again').onclick = () => go({ path: place.path }, { record: false });
+    return;
+  }
+  const list = rows();
+  if (!list.length) { m.innerHTML = query ? note('magnifying-glass', `Nothing here matches “${esc(query)}”`, 'Search looks in this folder only, not in the folders inside it.') : note('folder-open', 'This folder is empty', 'Copy files into it and they show here with their upload status.'); return; }
+  const head = (key, text, more = '') => { const on = sort[0] === key; return `<button data-sort="${key}" aria-label="Sort by ${text}${on ? `, now ${sort[1] ? 'descending' : 'ascending'}` : ''}" class="${more} rounded text-left hover:text-ink ${on ? 'text-ink' : ''}">${text}${on ? icon(sort[1] ? 'caret-down' : 'caret-up', 'ml-1 text-[10px]') : ''}</button>`; };
+  m.innerHTML = `<div class="cols h-10 shrink-0 border-b border-line px-6 text-xs text-mute">${head('name', 'Name')}${head('status', 'Upload')}${head('size', 'Size', 'c-size')}${head('modified', 'Modified', 'c-date')}</div>
+    <div id="list" tabindex="0" role="listbox" aria-multiselectable="true" aria-label="${esc(place.path ? base(place.path) : driveNow()?.label)}" class="group min-h-0 flex-1 overflow-auto px-3 outline-none"><div id="rows" class="relative" style="height:${list.length * ROW + PAD * 2}px"></div></div>`;
+  const l = $('list');
+  l.onscroll = drawRows; l.onkeydown = listKeys;
+  l.onfocus = () => { if (!cursor && l.matches(':focus-visible')) { cursor = rows()[0]; paint(); } };
+  l.onclick = e => {
+    const i = hit(e);
+    if (!i) return choose([]);
+    if (e.target.closest('[data-pick]') || e.ctrlKey) { selected.has(i) ? selected.delete(i) : selected.add(i); cursor = anchor = i; return changed(); }
+    e.shiftKey ? range(i) : choose([i]);
+  };
+  l.ondblclick = e => { const i = hit(e); if (i && !e.ctrlKey && !e.shiftKey && !e.target.closest('[data-pick]')) open(i); };
+  drawRows();
+}
+const hit = e => { const r = e.target.closest('[data-id]'); return r && rows().find(i => i.id == r.dataset.id); };
+function choose(items) { selected = new Set(items); cursor = anchor = items.at(-1) || null; changed(); }
+function range(to) { const l = rows(), a = Math.max(0, l.indexOf(anchor || to)), b = l.indexOf(to); selected = new Set(l.slice(Math.min(a, b), Math.max(a, b) + 1)); cursor = to; changed(); }
+function changed() { paint(); drawPanel(); }
+const rowClass = i => `cols group/row absolute inset-x-0 cursor-default rounded-lg px-3 select-none ${selected.has(i) ? 'bg-sel' : 'hover:bg-hover'} ${cursor === i ? 'group-focus-visible:ring-2 group-focus-visible:ring-accent group-focus-visible:ring-inset' : ''}`;
+const pick = i => { const t = typeOf(i); return selected.has(i) ? icon('check-square', 'text-accent', true) : `<span class="contents group-hover/row:hidden">${icon(t[1], t[2], true)}</span><span class="hidden text-mute group-hover/row:contents">${icon('square')}</span>`; };
+const markCursor = () => cursor ? $('list').setAttribute('aria-activedescendant', `row-${cursor.id}`) : $('list').removeAttribute('aria-activedescendant');
+// Rows are updated in place. Replacing them between two clicks would lose the double-click.
+function paint() {
+  if (!$('list')) return;
+  const by = new Map(rows().map(i => [String(i.id), i]));
+  for (const e of $('rows').children) {
+    const i = by.get(e.dataset.id), on = String(selected.has(i));
+    if (!i) continue;
+    e.className = rowClass(i);
+    if (e.getAttribute('aria-selected') !== on) { e.setAttribute('aria-selected', on); e.querySelector('[data-pick]').innerHTML = pick(i); }
+  }
+  markCursor();
+}
+/** Only the rows in view exist, so 10,000 files cost no more than 20. */
+function drawRows() {
+  const l = $('list');
+  if (!l) return;
+  const all = rows(), from = Math.max(0, Math.floor(l.scrollTop / ROW) - 5), to = Math.min(all.length, from + Math.ceil(l.clientHeight / ROW) + 11);
+  $('rows').innerHTML = all.slice(from, to).map((i, n) => `<div id="row-${i.id}" data-id="${i.id}" role="option" aria-selected="${selected.has(i)}" aria-posinset="${from + n + 1}" aria-setsize="${all.length}" style="top:${(from + n) * ROW + PAD}px;height:${ROW - 2}px" class="${rowClass(i)}">
+      <span class="flex min-w-0 items-center gap-2.5"><button data-pick tabindex="-1" aria-label="Select ${esc(i.name)}" class="grid size-7 shrink-0 place-items-center text-2xl">${pick(i)}</button><span class="truncate" title="${esc(i.name)}">${esc(i.name)}</span></span>
+      <span data-up class="min-w-0">${cell(i)}</span><span class="c-size text-mute tabular-nums">${i.dir ? '' : size(i.size)}</span><span class="c-date text-mute">${day(i.modified)}</span></div>`).join('');
+  markCursor();
+}
+function drawCells() {
+  if (!$('list')) return;
+  const by = new Map(rows().map(i => [String(i.id), i]));
+  for (const e of $('rows').children) { const i = by.get(e.dataset.id), up = e.querySelector('[data-up]'), html = i && cell(i); if (i && up.dataset.now !== html) { up.innerHTML = html; up.dataset.now = html; } }
+}
+function reveal(i) {
+  const l = $('list'), n = rows().indexOf(i);
+  if (!l || n < 0) return;
+  if (n * ROW < l.scrollTop) l.scrollTop = n * ROW;
+  else if ((n + 1) * ROW + PAD * 2 > l.scrollTop + l.clientHeight) l.scrollTop = (n + 1) * ROW + PAD * 2 - l.clientHeight;
+  drawRows();
+}
+function listKeys(e) {
+  if (e.altKey || e.metaKey) return;
+  const all = rows(), at = all.indexOf(cursor), page = Math.max(1, Math.floor(e.currentTarget.clientHeight / ROW) - 1);
+  if (e.ctrlKey) { if (e.key === 'a') { e.preventDefault(); selected = new Set(all); changed(); } return; }
+  const to = { ArrowDown: selected.size || at > 0 ? at + 1 : Math.max(at, 0), ArrowUp: Math.max(at, 1) - 1, Home: 0, End: all.length - 1, PageDown: at + page, PageUp: at - page }[e.key];
+  if (to !== undefined) { const i = all[Math.max(0, Math.min(all.length - 1, to))]; reveal(i); e.shiftKey ? range(i) : choose([i]); }
+  else if (e.key === 'Backspace') goUp();
+  else if (e.key === 'Escape') choose([]);
+  else if (e.key === ' ' && cursor) { selected.has(cursor) ? selected.delete(cursor) : selected.add(cursor); anchor = cursor; changed(); }
+  else if (e.key === 'Enter' && selected.size === 1) open([...selected][0]);
+  else return;
+  e.preventDefault();
+}
+
+/* ---------- opening ---------- */
+async function open(i) {
+  if (i.dir) return go({ path: pathOf(i) });
+  const drive = place.drive, path = pathOf(i), key = keyOf(drive, path);
+  if (opening.has(key)) return;
+  opening.set(key, { percent: null }); shownOpening();
+  try { await invoke('open_file', { drive, path }); }
+  catch (t) { toast(troubleText(t, i.name)); }
+  opening.delete(key); shownOpening();
+}
+function shownOpening() { drawCells(); drawPanel(); }
+listen('downloading', ({ payload: p }) => { const key = keyOf(p.drive, p.path); if (opening.has(key)) { opening.set(key, { percent: p.percent }); shownOpening(); } });
+
+/* ---------- details ---------- */
+function drawPanel() {
+  const p = $('panel'), show = panelOpen && place.view === 'files' && folder.is === 'ready';
+  p.classList.toggle('hidden', !show); $('details').setAttribute('aria-pressed', panelOpen);
+  if (!show) return;
+  const items = [...selected], one = items.length === 1 && items[0], files = items.filter(i => !i.dir);
+  const t = one ? typeOf(one) : items.length ? [0, 'files', 'text-accent'] : place.path ? [0, 'folder-open', FOLDER[2]] : [0, 'google-drive-logo', 'text-accent'];
+  const title = one ? one.name : items.length ? `${plural(items.length, 'item')} selected` : place.path ? base(place.path) : driveNow()?.label || '';
+  const about = one ? one.dir ? 'Folder' : `${t[3]}, ${size(one.size)}` : items.length ? files.length ? `${size(files.reduce((n, i) => n + i.size, 0))} in ${plural(files.length, 'file')}` : 'Folders' : plural(folder.items.length, 'item');
+  const busy = one && opening.get(keyOf(place.drive, pathOf(one)));
+  const html = `<div class="flex items-center gap-3 p-5">${icon(t[1], `text-4xl ${t[2]}`, true)}<div class="min-w-0 flex-1"><h2 class="text-[15px] leading-snug font-semibold break-words">${esc(title)}</h2><p class="text-mute">${about}</p></div></div>
+    ${one ? `<div class="flex px-5 pb-5">${busy && busy.percent !== null ? '<button class="btn flex-1" data-act="stop">Stop downloading</button>' : `<button class="btn btn-main flex-1" data-act="open">Open</button>`}</div>` : ''}
+    <section class="border-t border-line p-5" aria-label="Upload status">${statusBox(items)}</section>
+    ${one ? `<dl class="border-t border-line p-5"><dt class="text-xs text-mute">Modified</dt><dd>${one.modified ? new Date(one.modified).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : 'Unknown'}</dd></dl>` : items.length ? '' : '<p class="border-t border-line p-5 text-mute">Click a file or folder to see its details. Double-click to open it.</p>'}`;
+  if (p.dataset.now === html) return;
+  const focused = p.contains(document.activeElement);
+  p.innerHTML = html; p.dataset.now = html;
+  if (focused) p.querySelector('[data-act]')?.focus();
+}
+$('panel').onclick = e => {
+  const act = e.target.closest('[data-act]')?.dataset.act, i = [...selected][0];
+  if (act === 'open') open(i);
+  if (act === 'stop') invoke('stop_opening', { drive: place.drive, path: pathOf(i) });
+};
+
+/* ---------- transfers ---------- */
+function drawTransfers() {
+  const m = $('main'), t = picture.transfers();
+  const label = id => drives.find(d => d.id === id)?.label || id;
+  const say = s => s.is === 'uploading' ? [s.percent === null ? 'Uploading' : `${s.percent}%`, s.left === null || s.left === undefined ? '' : `${time(s.left)} left`].filter(Boolean).join(', ') : s.is === 'retrying' ? `Failed ${s.tries === 1 ? 'once' : `${s.tries} times`}, will retry` : s.is === 'waiting' ? 'Waiting' : 'Unknown';
+  const row = r => { const k = typeOf({ name: r.path }); return `<li><button data-drive="${esc(r.drive)}" data-file="${esc(r.path)}" title="Show in its folder" class="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left hover:bg-hover">${icon(k[1], `text-3xl ${k[2]}`, true)}<span class="min-w-0 flex-1"><span class="flex items-baseline justify-between gap-4"><span class="truncate font-medium">${esc(base(r.path))}</span><span class="shrink-0 text-mute tabular-nums">${r.at ? day(r.at * 1000) : say(r.state)}</span></span>${r.state?.is === 'uploading' && r.state.percent !== null ? bar(r.state.percent, 'my-1.5 h-1.5') : ''}<span class="block truncate text-xs text-mute">${esc([label(r.drive), ...r.path.split('/').slice(0, -1)].join(' / '))}, ${size(r.size)}</span></span></button></li>`; };
+  // A long queue is cut short. The heading still counts all of it.
+  const group = (title, text, list) => list.length ? `<section class="mb-7"><h2 class="px-3 text-[15px] font-semibold">${title} (${list.length.toLocaleString()})</h2><p class="mb-1.5 px-3 text-mute">${text}</p><ul>${list.slice(0, 100).map(row).join('')}</ul>${list.length > 100 ? `<p class="px-3 py-2 text-mute">And ${(list.length - 100).toLocaleString()} more</p>` : ''}</section>` : '';
+  const done = picture.finished.map(f => ({ drive: f.mount, path: f.path, size: f.size, at: f.at, outcome: f.outcome }));
+  let html;
+  if (picture.link === 'connecting') html = note('clock', 'Checking uploads', 'This takes a few seconds.');
+  else if (picture.link === 'not_running') html = note('cloud-slash', 'Upload status is off', 'SKDrive’s background program isn’t running, so files show Unknown. Keep the originals until it is back.', '<button id="start" class="btn btn-main mt-3">Turn it on</button>');
+  else if (picture.link === 'other_version') html = note('warning', 'Restart SKDrive', 'It was updated while it was open. Until it restarts, it can’t say what has uploaded.');
+  else if (picture.link !== 'on') html = note('cloud-slash', 'Uploads can’t be checked', 'Keep the originals. SKDrive is trying again.');
+  else {
+    const all = (t.unread ? `<p class="mb-6 flex gap-2.5 px-3 text-warn">${icon('warning', 'mt-px text-lg', true)}${plural(t.unread, 'drive')} can’t be checked, so uploads to ${t.unread === 1 ? 'it' : 'them'} are missing here. Keep the originals.</p>` : '')
+      + group('Uploading', 'Keep the originals until these finish.', t.uploading) + group('Waiting', 'Only on this PC so far. Keep the originals.', t.waiting)
+      + group('Unknown', 'SKDrive can’t read what happened to these. Keep the originals.', t.unknown)
+      + group('Not confirmed', 'Renamed, deleted or cleared before SKDrive saw them finish. Keep the originals.', done.filter(f => f.outcome !== 'on_google'))
+      + group('On Google', 'It was safe to delete the originals once these finished.', done.filter(f => f.outcome === 'on_google'));
+    html = all ? `<div id="transfers" class="min-h-0 flex-1 overflow-auto px-3 py-6"><div class="mx-auto max-w-2xl">${all}</div></div>` : note('cloud-check', 'No uploads waiting', 'Files you copy into a drive show here until they’re on Google.');
+  }
+  if (m.dataset.now === html && m.firstChild) return;
+  const top = $('transfers')?.scrollTop || 0, focused = m.contains(document.activeElement) && document.activeElement.dataset.file;
+  m.innerHTML = html; m.dataset.now = html;
+  if ($('transfers')) $('transfers').scrollTop = top;
+  if (focused) [...m.querySelectorAll('[data-file]')].find(b => b.dataset.file === focused)?.focus();
+  if ($('start')) $('start').onclick = async () => {
+    $('start').disabled = true;
+    try { await invoke('start_background'); toast('Turning on upload status'); }
+    catch (e) { toast(e?.kind === 'missing' ? 'SKDrive’s background program isn’t installed on this PC' : `It couldn’t be turned on. ${e?.detail || ''}`); if ($('start')) $('start').disabled = false; }
+  };
+}
+$('main').addEventListener('click', e => {
+  const f = e.target.closest('[data-file]'), s = e.target.closest('[data-sort]');
+  if (f) go({ drive: f.dataset.drive, path: parent(f.dataset.file) }, { select: base(f.dataset.file) });
+  if (s) { const key = s.dataset.sort; sort = [key, sort[0] === key && !sort[1]]; shown = null; drawMain(); $('main').querySelector(`[data-sort="${key}"]`).focus({ focusVisible: false }); }
+});
+
+/* ---------- settings ---------- */
+function drawSettings() {
+  const now = window.theme.get();
+  $('main').innerHTML = `<div class="min-h-0 flex-1 overflow-auto px-6 py-6"><div class="mx-auto max-w-xl">
+    <fieldset class="flex flex-wrap items-center gap-3"><legend class="float-left mr-auto font-medium">Appearance</legend><div class="flex rounded-lg border border-line bg-raised p-0.5">${[['system', 'System'], ['light', 'Light'], ['dark', 'Dark']].map(([v, t]) => `<label class="rounded-md px-3 py-1.5 text-mute has-checked:bg-sel has-checked:text-ink has-focus-visible:outline-2 has-focus-visible:outline-accent"><input type="radio" name="theme" value="${v}" ${now === v ? 'checked' : ''} class="sr-only">${t}</label>`).join('')}</div></fieldset>
+    ${problems.length ? `<h2 class="mt-9 text-[15px] font-semibold">Drives SKDrive can’t use</h2><ul class="mt-2 space-y-2">${problems.map(p => `<li><span class="block font-medium">${esc(p.service)}</span><span class="text-mute">${esc(p.reason)}</span></li>`).join('')}</ul>` : ''}</div></div>`;
+  $('main').querySelectorAll('[name=theme]').forEach(r => r.onchange = () => window.theme.set(r.value));
+}
+
+function toast(text) {
+  const e = document.createElement('div');
+  e.className = 'pointer-events-auto max-w-full rounded-lg border border-line bg-raised px-4 py-2.5 break-words shadow-lg shadow-black/25';
+  e.textContent = text; $('toasts').append(e);
+  while ($('toasts').children.length > 2) $('toasts').firstChild.remove();
+  setTimeout(() => e.remove(), 6000);
+}
+
+/* ---------- wiring ---------- */
+$('back').onclick = () => step(back, forward); $('forward').onclick = () => step(forward, back); $('up').onclick = goUp;
+$('tray').onclick = () => place.view !== 'transfers' && go({ view: 'transfers' });
+$('nav-settings').onclick = () => place.view !== 'settings' && go({ view: 'settings' });
+$('details').onclick = () => { panelOpen = !panelOpen; drawPanel(); drawRows(); };
+$('drives').onclick = e => { const b = e.target.closest('button'); if (b) b.dataset.drive !== undefined ? go({ drive: b.dataset.drive }) : go({ view: 'settings' }); };
+$('crumb').onclick = e => { const b = e.target.closest('button'); if (b) go({ path: b.dataset.path }); };
+$('search').oninput = e => { query = e.target.value; selected.clear(); cursor = anchor = null; shown = null; drawMain(); drawPanel(); };
+$('search').onkeydown = e => {
+  if (e.key === 'Escape') { e.target.value = ''; e.target.oninput(e); }
+  if (e.key === 'ArrowDown' && $('list')) { e.preventDefault(); $('list').focus(); choose([rows()[0]]); }
+};
+addEventListener('keydown', e => {
+  const act = e.altKey && e.key === 'ArrowLeft' ? () => step(back, forward) : e.altKey && e.key === 'ArrowRight' ? () => step(forward, back) : e.altKey && e.key === 'ArrowUp' ? goUp
+    : e.ctrlKey && e.key === 'f' && place.view === 'files' ? () => $('search').focus() : e.key === 'F5' || (e.ctrlKey && e.key === 'r') ? refresh : null;
+  if (act) { e.preventDefault(); act(); }
+});
+addEventListener('mouseup', e => { if (e.button === 3) step(back, forward); if (e.button === 4) step(forward, back); });
+// The web view's own menu offers Reload and Back, which mean something else here.
+addEventListener('contextmenu', e => { if (e.target.tagName !== 'INPUT') e.preventDefault(); });
+// In a narrow window the panel covers the upload column, so it starts closed there.
+const narrow = matchMedia('(max-width: 860px)');
+narrow.onchange = () => { panelOpen = !narrow.matches; drawPanel(); };
+addEventListener('resize', drawRows);
+addEventListener('focus', () => { findDrives(); refresh(); });
+
+let drawing = false;
+function uploadsChanged() {
+  if (drawing) return;
+  drawing = true;
+  requestAnimationFrame(() => { drawing = false; drawTray(); if (place.view === 'transfers') drawTransfers(); else { drawCells(); drawPanel(); } });
+}
+await listen('link', ({ payload: p }) => {
+  if (p.is === 'lost') picture.lost(p.why);
+  else {
+    picture.apply(p.message, p.checks);
+    if (p.message.type === 'files' && p.message.drive === place.drive) refresh();
+  }
+  uploadsChanged();
+});
+draw();
+invoke('follow_uploads');
+await findDrives();
+setInterval(findDrives, 5000);
+setInterval(refresh, 10000);

@@ -1,0 +1,22 @@
+[package]
+name = "skdrive"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+
+[features]
+# Builds the files in ui/ into the program, so `cargo build` is enough.
+default = ["tauri/custom-protocol"]
+
+[build-dependencies]
+tauri-build = "2"
+
+[dependencies]
+skdrive-engine = { path = "../engine" }
+rustix = { version = "1", features = ["fs"] }
+serde = { version = "1", features = ["derive"] }
+tauri = "2"
+
+[dev-dependencies]
+serde_json = "1"
+tempfile = "3"

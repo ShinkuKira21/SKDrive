@@ -1,0 +1,52 @@
+/* The Phosphor icons SKDrive uses (MIT, see ui/icons/LICENSE). Add one here before using it. */
+@font-face { font-family: "Phosphor"; src: url("icons/Phosphor.woff2") format("woff2"); font-display: block; }
+@font-face { font-family: "Phosphor-Fill"; src: url("icons/Phosphor-Fill.woff2") format("woff2"); font-display: block; }
+.ph, .ph-fill { font-style: normal; font-weight: normal; line-height: 1; font-family: "Phosphor"; -webkit-font-smoothing: antialiased; }
+.ph-fill { font-family: "Phosphor-Fill"; }
+.ph.ph-arrow-left::before { content: "\e058"; }
+.ph.ph-arrow-right::before { content: "\e06c"; }
+.ph.ph-arrow-up::before { content: "\e08e"; }
+.ph.ph-arrow-square-out::before { content: "\e5de"; }
+.ph.ph-arrows-down-up::before { content: "\e098"; }
+.ph.ph-caret-right::before { content: "\e13a"; }
+.ph.ph-caret-up::before { content: "\e13c"; }
+.ph.ph-caret-down::before { content: "\e136"; }
+.ph.ph-clock::before { content: "\e19a"; }
+.ph.ph-cloud::before { content: "\e1aa"; }
+.ph.ph-cloud-check::before { content: "\e1b0"; }
+.ph.ph-cloud-arrow-up::before { content: "\e1ae"; }
+.ph.ph-cloud-arrow-down::before { content: "\e1ac"; }
+.ph.ph-cloud-slash::before { content: "\e1b6"; }
+.ph.ph-folder-open::before { content: "\e256"; }
+.ph.ph-gear-six::before { content: "\e272"; }
+.ph.ph-google-drive-logo::before { content: "\e8f6"; }
+.ph.ph-magnifying-glass::before { content: "\e30c"; }
+.ph.ph-question::before { content: "\e3e8"; }
+.ph.ph-sidebar-simple::before { content: "\ec24"; }
+.ph.ph-square::before { content: "\e45e"; }
+.ph.ph-warning::before { content: "\e4e0"; }
+.ph.ph-warning-circle::before { content: "\e4e2"; }
+.ph.ph-check::before { content: "\e182"; }
+.ph-fill.ph-check-square::before { content: "\e186"; }
+.ph-fill.ph-cloud-check::before { content: "\e1b0"; }
+.ph-fill.ph-cloud-arrow-up::before { content: "\e1ae"; }
+.ph-fill.ph-cloud-slash::before { content: "\e1b6"; }
+.ph-fill.ph-clock::before { content: "\e19a"; }
+.ph-fill.ph-cloud::before { content: "\e1aa"; }
+.ph-fill.ph-question::before { content: "\e3e8"; }
+.ph-fill.ph-warning::before { content: "\e4e0"; }
+.ph-fill.ph-folder::before { content: "\e24a"; }
+.ph-fill.ph-folder-open::before { content: "\e256"; }
+.ph-fill.ph-files::before { content: "\e710"; }
+.ph-fill.ph-file::before { content: "\e230"; }
+.ph-fill.ph-file-image::before { content: "\ea24"; }
+.ph-fill.ph-file-video::before { content: "\ea22"; }
+.ph-fill.ph-file-audio::before { content: "\ea20"; }
+.ph-fill.ph-file-pdf::before { content: "\e702"; }
+.ph-fill.ph-file-zip::before { content: "\e958"; }
+.ph-fill.ph-file-xls::before { content: "\eb22"; }
+.ph-fill.ph-file-ppt::before { content: "\eb20"; }
+.ph-fill.ph-file-doc::before { content: "\eb1e"; }
+.ph-fill.ph-file-code::before { content: "\e914"; }
+.ph-fill.ph-file-text::before { content: "\e23a"; }
+.ph-fill.ph-google-drive-logo::before { content: "\e8f6"; }

@@ -1,8 +1,9 @@
 # Interface
 
 **Status:** Approved by the maintainer on 25 December 2026, with its prototype. It comes from
-their mockups of the same day. The prototype uses sample data, so nothing here has been tried
-against a real drive.
+their mockups of the same day. The prototype uses sample data, and the window itself has
+been tried only in a sandbox with local folders. Layout, browsing, the upload column, the details
+panel and Transfers are built. The storage column, the right-click menu and the file actions are not.
 
 A clickable [prototype](prototype/index.html) shows it with sample data. It needs the internet to
 load Tailwind CSS and its icons. It changes no real files, and where it differs from this document, this
@@ -38,7 +39,7 @@ and what the upload states mean belongs to [Upload status](../upload-status/desi
 | Details | Everything about the selection, or about the open folder when nothing is selected. It can be hidden. |
 
 The window has a dark and a light theme, and follows the system setting. In a narrow window
-the sidebar shrinks to icons, and the details panel opens over the list.
+the sidebar shrinks to icons, and the details panel starts closed and opens over the list.
 
 ## Browsing
 
@@ -59,11 +60,12 @@ the sidebar shrinks to icons, and the details panel opens over the list.
 The mockups have no upload state in the file list. This design adds it, because it is why
 SKDrive exists: without it, a file still waiting on this PC looks the same as one on Google.
 
-- For Google Drive, it shows Waiting, Uploading, On Google or Unknown, exactly as
+- For Google Drive, it shows Waiting, Uploading, On Google, Nothing waiting or Unknown, exactly as
   [Upload status](../upload-status/design-upload-status.md) defines them.
-- A folder says how many files inside it are not on Google yet. With none, it shows the least
-  safe state of anything known inside it.
-- Only files that still need care stand out in colour. On Google is quiet.
+- A folder says how many files inside it are not on Google yet. With none, it says
+  Unknown if anything inside is, and Nothing waiting otherwise.
+- Only files that still need care stand out in colour. On Google and Nothing waiting
+  are quiet.
 - The storage column never stands in for the upload state. "Always on system" says where a file
   is kept, not that Google has it.
 

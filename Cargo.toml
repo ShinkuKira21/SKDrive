@@ -1,5 +1,5 @@
 [workspace]
-members = ["engine", "background"]
+members = ["engine", "background", "src-tauri"]
 resolver = "2"
 
 [profile.release]
