@@ -1,8 +1,10 @@
 //! The SKDrive window. What it does is described in docs/feats/interface/design-interface.md,
 //! and where the upload states come from in docs/feats/upload-status/design-window-link.md.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod apps;
 mod files;
 
+use apps::Kind;
 use files::{Item, Trouble};
 use serde::Serialize;
 use skdrive_engine::{
@@ -175,6 +177,30 @@ fn stop_opening(state: State<App>, drive: String, path: String) {
     }
 }
 
+#[tauri::command]
+async fn installed_apps() -> Result<apps::Installed, Trouble> {
+    away(|| Ok(apps::installed())).await
+}
+
+/// Opens a folder in the file explorer or a terminal. For a file, that is the folder it is in.
+#[tauri::command]
+async fn open_outside(app: AppHandle, drive: String, path: String, kind: Kind, chosen: Option<String>) -> Result<(), Trouble> {
+    away(move || {
+        let state = app.state::<App>();
+        let mount = state.mount(&drive)?;
+        let at = files::within(&mount.path, &path)?;
+        // Starting an app in a folder can hang on a dead mount, just as listing it can.
+        files::in_time(&state.waiting_on(&drive), LISTING, move || {
+            if !is_connected(&mount.path) {
+                return Err(Trouble::Disconnected);
+            }
+            let folder = if std::fs::metadata(&at)?.is_dir() { &at } else { at.parent().ok_or(Trouble::Missing)? };
+            apps::open(kind, folder, chosen.as_deref())
+        })
+    })
+    .await
+}
+
 /// Starts telling the page about uploads. The page calls this once it is listening.
 #[tauri::command]
 fn follow_uploads(app: AppHandle) {
@@ -216,7 +242,7 @@ async fn start_background() -> Result<(), Trouble> {
 fn main() {
     tauri::Builder::default()
         .manage(App::default())
-        .invoke_handler(tauri::generate_handler![drives, list, open_file, stop_opening, follow_uploads, start_background])
+        .invoke_handler(tauri::generate_handler![drives, list, open_file, stop_opening, installed_apps, open_outside, follow_uploads, start_background])
         .run(tauri::generate_context!())
         .expect("the SKDrive window could not start");
 }

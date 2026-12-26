@@ -30,6 +30,11 @@ writeFileSync(join(units, 'gdrive-demo.service'), `[Service]\nExecStart=/usr/bin
 writeFileSync(join(units, 'gdrive-other.service'), `[Service]\nExecStart=/usr/bin/rclone mount t:${at('remote')} ${at('nowhere')} --cache-dir ${at('cache2')}\n`);
 writeFileSync(join(units, 'gdrive-broken.service'), '[Service]\nExecStart=/usr/bin/something else\n');
 writeFileSync(at('bin/xdg-open'), `#!/bin/sh\ncase "$1" in *.ods) exit 3;; esac\nprintf '%s\\n' "$1" >> ${at('opened')}\n`, { mode: 0o755 });
+// Apps the two Open buttons can use. Each writes down how it was started.
+const apps = at('home/.local/share/applications'); mkdirSync(apps, { recursive: true });
+const app = (file, name, category, exec) => writeFileSync(join(apps, `${file}.desktop`), `[Desktop Entry]\nType=Application\nName=${name}\nCategories=${category};\nExec=${exec}\n`);
+for (const [file, says] of [['xdg-terminal-exec', 'default terminal'], ['test-term', 'Test Terminal'], ['test-files', 'Test Files']]) writeFileSync(at('bin', file), `#!/bin/sh\nprintf '%s|%s|%s\\n' '${says}' "$PWD" "$*" >> ${at('opened')}\n`, { mode: 0o755 });
+app('test-term', 'Test Terminal', 'TerminalEmulator', 'test-term'); app('test-files', 'Test Files', 'FileManager', 'test-files %U');
 const opened = () => existsSync(at('opened')) ? readFileSync(at('opened'), 'utf8') : '';
 const mounted = () => readFileSync('/proc/self/mounts', 'utf8').includes(` ${at('Demo Drive').replace(' ', '\\040')} fuse.rclone`);
 const rclone = async () => { rmSync(at('run/gdrive-demo/rclone.sock'), { force: true }); const p = start('rclone', ['--config', at('conf'), 'mount', `t:${at('remote')}`, at('Demo Drive'), '--cache-dir', at('cache'), '--vfs-cache-mode', 'full', '--vfs-write-back', '2s', '--bwlimit', '3M', '--dir-cache-time', '1s', '--rc', '--rc-addr', `unix://${at('run/gdrive-demo/rclone.sock')}`]); await until('the mount', mounted); return p; };
@@ -77,7 +82,8 @@ try {
   if (process.env.BACKGROUND) { start('dbus-daemon', ['--session', '--nofork', `--address=${bus}`]); await until('the bus', () => existsSync(at('run/bus'))); }
   let mountedBy = await rclone();
   start('WebKitWebDriver', [`--port=${port}`]);
-  id = (await until('the window', () => wd('POST', '/session', { capabilities: { alwaysMatch: { 'webkitgtk:browserOptions': { binary: join(repo, 'target/debug/skdrive'), args: [] } } } }), 20000)).sessionId;
+  const openWindow = async () => id = (await until('the window', () => wd('POST', '/session', { capabilities: { alwaysMatch: { 'webkitgtk:browserOptions': { binary: join(repo, 'target/debug/skdrive'), args: [] } } } }), 20000)).sessionId;
+  await openWindow();
 
   await check('opens the first connected drive, folders first, counting like a person', async () => {
     await until('the list', async () => (await names()).length);
@@ -132,6 +138,27 @@ try {
     await press('[data-act=stop]'); await says('stopped', () => js(`return document.getElementById('toasts').innerText`), /Download stopped/); await sleep(500); assert.equal(opened(), '');
     await click('Film.mp4', 2); await until('it opened', () => opened().includes('/Film.mp4'), 20000);
     await click('Budget.ods', 2); await says('no app', () => js(`return document.getElementById('toasts').innerText`), /No app could open Budget.ods/);
+  });
+  await check('Open and Open in Terminal use the system defaults, for a folder, a file and the open folder', async () => {
+    const lands = (what, line) => until(what, () => opened().split('\n').includes(line)), drive = at('Demo Drive');
+    await click('Documents'); await press('[data-act=open]'); await lands('the file explorer', join(drive, 'Documents')); assert.match(await heading(), /demo/i); await shot('9-open-buttons');
+    await press('[data-act=terminal]'); await lands('the terminal', `default terminal|${drive}/Documents|`);
+    await click('Report 2.pdf'); await press('[data-act=terminal]'); await lands("the file's folder", `default terminal|${drive}|`);
+    await click('Pictures', 2); await says('the folder', heading, 'Pictures'); await until('its files', async () => (await names()).includes('Holiday'));
+    await press('[data-act=open]'); await lands('the open folder', join(drive, 'Pictures')); await press('#back'); await says('back', heading, /demo/i);
+  });
+  await check('Settings chooses the apps, remembers them, and a removed one falls back', async () => {
+    const pickApp = (kind, name) => js(`const s=document.getElementById(arguments[0]+'-app'); s.value=[...s.options].find(o=>o.text===arguments[1]).value; s.dispatchEvent(new Event('change'))`, kind, name);
+    const chosen = kind => js(`const s=document.getElementById(arguments[0]+'-app'); return s.options[s.selectedIndex].text`, kind), lines = () => opened().split('\n').filter(Boolean);
+    await press('#nav-settings'); await until('the apps', () => js(`return [...document.querySelectorAll('option')].some(o=>o.text==='Test Files')`));
+    assert.match(await chosen('files'), /^System default/); await pickApp('files', 'Test Files'); await pickApp('terminal', 'Test Terminal'); await shot('10-settings');
+    await press('#back'); await click('Empty folder'); await press('[data-act=open]'); await until('the chosen explorer', () => lines().at(-1) === `Test Files|${lines().at(-1).split('|')[1]}|file://${at('Demo%20Drive/Empty%20folder')}`);
+    await press('[data-act=terminal]'); await until('the chosen terminal', () => lines().at(-1) === `Test Terminal|${at('Demo Drive/Empty folder')}|`);
+    const kept = await js(`return [localStorage.getItem('files-app'), localStorage.getItem('terminal-app')]`); assert.deepEqual(kept, ['test-files', 'test-term']);
+    rmSync(join(apps, 'test-term.desktop')); await press('[data-act=terminal]'); await until('the system default', () => lines().at(-1) === `default terminal|${at('Demo Drive/Empty folder')}|`);
+    await press('#nav-settings'); await until('the default is shown', async () => /^System default/.test(await chosen('terminal'))); assert.equal(await chosen('files'), 'Test Files');
+    await sleep(1000); await wd('DELETE', `/session/${id}`); await openWindow(); await until('the window is back', async () => (await names()).length);
+    await press('#nav-settings'); await until('it is remembered after a restart', async () => (await chosen('files')) === 'Test Files'); await shot('11-settings-restarted'); await press('#back');
   });
   await check('10,000 files stay quick, with few rows drawn', async () => {
     const t = Date.now(); await click('Large folder', 2); await until('the list', async () => (await heading()) === 'Large folder' && (await names()).length); const took = Date.now() - t;
