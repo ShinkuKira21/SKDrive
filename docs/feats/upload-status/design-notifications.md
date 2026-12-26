@@ -62,8 +62,20 @@ An extension of SKDrive's own could draw a pinned card with a real progress bar.
 because it would need checking against every GNOME release. A drawn bar belongs in the window's
 Transfers list.
 
-A tray icon is left out too. The kind that works with GNOME's own Status Icons extension needs X11,
-and the newer kind needs another extension.
+## The top bar icon
+
+Decided by the maintainer on 26 December 2026, replacing the decision of 25 December to have none.
+While this program runs, SKDrive's icon shows in the top bar, so it can be seen and its window opened.
+
+- It needs GNOME's own Status Icons extension, which shows only the older X11 kind of icon. SKDrive draws
+  that kind, through Xwayland. The newer kind would need another extension.
+- A click opens the window. If one is open, it comes to the front instead, on every way of starting SKDrive.
+- The window is started outside this service, so stopping or updating the service doesn't close it.
+- The icon has a black background, like GNOME's top bar. GNOME Shell 51 crashes, and ends the session, if a
+  tray icon is see-through, so it must never be. Test any change to it in a separate hidden GNOME first.
+- The icon doesn't change with the uploads. The notifications and the window show those.
+- Without the extension or X11 there is no icon, and nothing else changes. SKDrive waits, and the icon
+  appears when the extension is turned on.
 
 ## How it runs
 

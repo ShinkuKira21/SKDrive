@@ -4,6 +4,7 @@
 mod apps;
 mod chooser;
 mod files;
+mod instance;
 
 use apps::Kind;
 use files::{Item, Trouble};
@@ -264,9 +265,14 @@ async fn start_background() -> Result<(), Trouble> {
 }
 
 fn main() {
+    let Some(_only) = instance::claim() else { return };
     tauri::Builder::default()
         .manage(App::default())
         .invoke_handler(tauri::generate_handler![drives, list, open_file, stop_opening, installed_apps, open_outside, follow_uploads, start_background])
+        .setup(|app| {
+            instance::ready(app.handle().clone());
+            Ok(())
+        })
         .run(tauri::generate_context!())
         .expect("the SKDrive window could not start");
 }
