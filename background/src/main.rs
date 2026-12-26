@@ -261,7 +261,7 @@ fn run() -> Result<(), Box<dyn Error>> {
     };
     app.open_link(&folders);
     app.look_for_mounts(&folders);
-    tray::start();
+    let tray = tray::start();
     let mut looked = Instant::now();
 
     loop {
@@ -275,6 +275,8 @@ fn run() -> Result<(), Box<dyn Error>> {
         app.save();
         app.tell();
         app.save();
+        let batch = &app.saved.batch;
+        tray.show_uploading(!batch.is_empty() && !batch.is_finished());
 
         let next = Instant::now() + EVERY;
         while let Ok(event) = inbox.recv_timeout(next.saturating_duration_since(Instant::now())) {

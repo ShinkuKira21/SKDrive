@@ -1,4 +1,4 @@
-//! SKDrive's icon in the top bar. A click opens the window.
+//! SKDrive's icon in the top bar. It shows whether files are uploading, and a click opens the window.
 //!
 //! GNOME's Status Icons extension shows only the older X11 kind of icon: a tiny window that asks
 //! the tray to take it in. Everything here is optional, so a failure only means there is no icon.
@@ -10,6 +10,10 @@ use std::{
     os::unix::process::CommandExt,
     path::Path,
     process::{Command, Stdio},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Mutex, PoisonError,
+    },
     thread,
     time::Duration,
 };
@@ -34,12 +38,18 @@ const REQUEST_DOCK: u32 = 0;
 /// Enter, Space and the number pad's Enter.
 const OPEN_KEYS: [u8; 3] = [36, 65, 104];
 
-const PICTURES: [&[u8]; 4] = [
-    include_bytes!("../../src-tauri/icons/small-16.png"),
-    include_bytes!("../../src-tauri/icons/small-22.png"),
-    include_bytes!("../../src-tauri/icons/small-24.png"),
-    include_bytes!("../../src-tauri/icons/small-32.png"),
-];
+macro_rules! pictures {
+    ($name:literal) => {
+        [
+            include_bytes!(concat!("../icons/", $name, "-16.png")),
+            include_bytes!(concat!("../icons/", $name, "-22.png")),
+            include_bytes!(concat!("../icons/", $name, "-24.png")),
+            include_bytes!(concat!("../icons/", $name, "-32.png")),
+        ]
+    };
+}
+const IDLE: [&[u8]; 4] = pictures!("idle");
+const UPLOADING: [&[u8]; 4] = pictures!("uploading");
 
 x11rb::atom_manager! {
     Atoms: AtomsCookie {
@@ -53,12 +63,43 @@ x11rb::atom_manager! {
 
 type Failure = Box<dyn std::error::Error>;
 
-pub fn start() {
-    thread::spawn(|| {
+#[derive(Default)]
+struct Shared {
+    uploading: AtomicBool,
+    icon: Mutex<Option<(Arc<RustConnection>, Window)>>,
+}
+
+impl Shared {
+    fn set_icon(&self, icon: Option<(Arc<RustConnection>, Window)>) {
+        *self.icon.lock().unwrap_or_else(PoisonError::into_inner) = icon;
+    }
+}
+
+pub struct Tray(Arc<Shared>);
+
+impl Tray {
+    pub fn show_uploading(&self, uploading: bool) {
+        if self.0.uploading.swap(uploading, Ordering::Relaxed) == uploading {
+            return;
+        }
+        if let Some((x, icon)) = &*self.0.icon.lock().unwrap_or_else(PoisonError::into_inner) {
+            // Asks for the icon to be drawn again. If it has gone, the next one is drawn right anyway.
+            let _ = x.clear_area(true, *icon, 0, 0, 0, 0);
+            let _ = x.flush();
+        }
+    }
+}
+
+pub fn start() -> Tray {
+    let shared = Arc::new(Shared::default());
+    let tray = Tray(shared.clone());
+    thread::spawn(move || {
         let mut said = String::new();
         loop {
             // It only returns when something has gone wrong, which is often just X11 stopping.
-            if let Err(e) = show() {
+            let ended = show(&shared);
+            shared.set_icon(None);
+            if let Err(e) = ended {
                 let e = e.to_string();
                 if e != said {
                     eprintln!("no top bar icon for now: {e}");
@@ -68,6 +109,7 @@ pub fn start() {
             thread::sleep(AGAIN);
         }
     });
+    tray
 }
 
 struct Picture {
@@ -76,9 +118,12 @@ struct Picture {
     bgrx: Vec<u8>,
 }
 
-fn show() -> Result<(), Failure> {
-    let pictures = PICTURES.iter().map(|p| read(p)).collect::<Result<Vec<_>, _>>()?;
+fn show(shared: &Shared) -> Result<(), Failure> {
+    let all = |set: [&[u8]; 4]| set.into_iter().map(read).collect::<Result<Vec<_>, _>>();
+    let (idle, uploading) = (all(IDLE)?, all(UPLOADING)?);
+    let pictures = || if shared.uploading.load(Ordering::Relaxed) { &uploading } else { &idle };
     let (x, screen) = x11rb::connect(None)?;
+    let x = Arc::new(x);
     let root = x.setup().roots[screen].root;
     let atoms = Atoms::new(&x)?.reply()?;
     let tray = x.intern_atom(false, format!("_NET_SYSTEM_TRAY_S{screen}").as_bytes())?.reply()?.atom;
@@ -86,6 +131,7 @@ fn show() -> Result<(), Failure> {
     x.change_window_attributes(root, &x11rb::protocol::xproto::ChangeWindowAttributesAux::new().event_mask(EventMask::STRUCTURE_NOTIFY))?;
     let mut icon = dock(&x, screen, &atoms, tray)?;
     loop {
+        shared.set_icon(icon.map(|icon| (x.clone(), icon)));
         x.flush()?;
         match x.wait_for_event()? {
             // Not while a tray may still be taking the first one in.
@@ -95,8 +141,8 @@ fn show() -> Result<(), Failure> {
             // The tray has gone. Left alone, the icon would become a tiny window on the desktop.
             Event::ReparentNotify(e) if Some(e.window) == icon && e.parent == root => remove(&x, icon.take())?,
             Event::DestroyNotify(e) if Some(e.window) == icon => icon = None,
-            Event::Expose(e) if Some(e.window) == icon && e.count == 0 => draw(&x, e.window, &pictures)?,
-            Event::ConfigureNotify(e) if Some(e.window) == icon => draw(&x, e.window, &pictures)?,
+            Event::Expose(e) if Some(e.window) == icon && e.count == 0 => draw(&x, e.window, pictures())?,
+            Event::ConfigureNotify(e) if Some(e.window) == icon => draw(&x, e.window, pictures())?,
             Event::ButtonRelease(e) if Some(e.event) == icon && matches!(e.detail, 1..=3) => open(),
             Event::KeyPress(e) if Some(e.event) == icon && OPEN_KEYS.contains(&e.detail) => open(),
             // The icon may go while it is being drawn.
@@ -192,7 +238,9 @@ mod tests {
 
     #[test]
     fn every_picture_can_be_drawn() {
-        let sizes: Vec<_> = PICTURES.iter().map(|p| read(p).unwrap()).map(|p| (p.size, p.bgrx.len())).collect();
-        assert_eq!(sizes, [16, 22, 24, 32].map(|n: u16| (n, usize::from(n) * usize::from(n) * 4)));
+        for set in [IDLE, UPLOADING] {
+            let sizes = set.map(|p| read(p).unwrap()).map(|p| (p.size, p.bgrx.len()));
+            assert_eq!(sizes, [16, 22, 24, 32].map(|n: u16| (n, usize::from(n) * usize::from(n) * 4)));
+        }
     }
 }
