@@ -36,6 +36,7 @@ const picture = new Picture();
 let drives = [], problems = [], found = false, hasCode = false;
 let place = { view: 'files', drive: null, path: '' }, back = [], forward = [];
 let folder = { is: 'loading', items: [] }, visit = 0, refreshing = false;
+let google = { is: 'asking', missing: [], at: 0 }, asking = false; // what Google says the open folder has
 let query = '', sort = ['name', false], shown = null; // `shown` is the sorted, filtered list
 let selected = new Set, cursor = null, anchor = null, panelOpen = innerWidth > 860, nextId = 0;
 const opening = new Map; // drive and path -> what is happening
@@ -182,7 +183,7 @@ function go(to, { record = true, select } = {}) {
   if (record) { back.push(place); forward = []; }
   place = { view: 'files', drive: place.drive, path: '', ...to };
   selected.clear(); cursor = anchor = null; query = $('search').value = ''; shown = null;
-  folder = { is: 'loading', items: [] };
+  folder = { is: 'loading', items: [] }; google = { is: 'asking', missing: [], at: 0 };
   draw();
   if (place.view === 'files') load(select);
 }
@@ -205,6 +206,50 @@ async function load(select) {
   const it = select !== undefined && rows().find(i => i.name === select);
   if (it) { choose([it]); reveal(it); }
   if (document.activeElement === document.body) $('list')?.focus({ focusVisible: false });
+  askSoon();
+}
+
+/* ---------- what Google has ---------- */
+// The mounted folder can be minutes behind, so Google is asked too. This never changes a file or the mount.
+let asker;
+/** Waits a moment, so going quickly through folders doesn't ask about each one. */
+const askSoon = () => { clearTimeout(asker); asker = setTimeout(askGoogle, 400); };
+const canAsk = () => !document.hidden && place.view === 'files' && folder.is === 'ready' && !folder.keptOnly;
+async function askGoogle() {
+  if (asking || !canAsk()) return;
+  const mine = visit, { drive, path } = place;
+  let said;
+  asking = true;
+  try { said = await invoke('on_google', { drive, path }); } catch { said = { is: 'failed' }; }
+  asking = false;
+  if (mine !== visit) return askSoon();
+  google = { is: said.is, missing: said.missing || [], at: Date.now() };
+  drawGoogle(); drawPanel();
+}
+/** Those not listed yet. One that has arrived since is an ordinary row. */
+const notHere = () => { const have = new Set(folder.items.map(i => i.name)); return google.missing.filter(m => !have.has(m.name)); };
+const NAMES = 5;
+function googleNames(missing) {
+  const names = [...missing].sort((a, b) => b.dir - a.dir || a.name.localeCompare(b.name, undefined, { numeric: true }));
+  return `<ul class="mt-1.5 max-h-40 overflow-auto text-left">${names.slice(0, NAMES).map(m => `<li class="flex min-w-0 items-center gap-2 py-0.5">${icon(m.dir ? 'folder' : 'file', 'shrink-0 text-mute', true)}<span class="truncate" title="${esc(m.name)}">${esc(m.name)}</span></li>`).join('')}${names.length > NAMES ? `<li class="py-0.5 text-mute">And ${(names.length - NAMES).toLocaleString()} more</li>` : ''}</ul>`;
+}
+/** An empty list is only called an empty folder once Google agrees. */
+function emptyNote() {
+  const missing = notHere();
+  if (missing.length) return note('cloud-arrow-down', `${plural(missing.length, 'item')} on Google, not on this PC yet`, `${missing.length === 1 ? 'It opens' : 'They open'} from here once this drive catches up, usually within 5 minutes.`, googleNames(missing));
+  return google.is === 'compared' ? note('folder-open', 'This folder is empty', 'Copy files into it and they show here with their upload status.')
+    : google.is === 'asking' ? note('cloud', 'Checking Google…', 'Nothing shows on this PC yet.')
+    : google.is === 'failed' ? note('cloud-slash', 'Nothing to show', 'Google couldn’t be asked just now, so this may be out of date. It doesn’t mean the folder is empty.')
+    : note('folder-open', 'Nothing to show', 'Files added on Google’s website or another device can take a few minutes to appear.');
+}
+function drawGoogle() {
+  if (place.view !== 'files' || folder.is !== 'ready' || folder.keptOnly) return;
+  if (!folder.items.length) { if (!query) drawMain(); return; }
+  const g = $('google'), missing = notHere();
+  if (!g) return;
+  const html = missing.length ? `<div class="border-b border-line bg-raised px-6 py-2.5"><p class="flex gap-2.5">${icon('cloud-arrow-down', 'mt-px shrink-0 text-lg text-accent')}<span><strong class="font-medium">${plural(missing.length, 'item')} on Google, not on this PC yet.</strong> <span class="text-mute">${missing.length === 1 ? 'It shows' : 'They show'} in the list once this drive catches up, usually within 5 minutes.</span></span></p><div class="pl-7">${googleNames(missing)}</div></div>`
+    : google.is === 'failed' ? `<p class="flex gap-2.5 border-b border-line bg-raised px-6 py-2 text-mute">${icon('cloud-slash', 'mt-px shrink-0 text-lg')}<span>Google couldn’t be asked just now. Recent changes made elsewhere may be missing.</span></p>` : '';
+  if (g.dataset.now !== html) { g.innerHTML = html; g.dataset.now = html; drawRows(); }
 }
 
 /** Lists the open folder again without disturbing anything unless something changed. */
@@ -231,6 +276,8 @@ async function refresh() {
     if (mine === visit && trouble?.kind !== 'slow' && trouble?.kind !== folder.trouble?.kind) { folder = { is: 'trouble', trouble, items: [] }; shown = null; selected.clear(); cursor = null; drawMain(); drawPanel(); }
   } finally { refreshing = false; }
 }
+
+const refreshAll = () => { refresh(); askSoon(); };
 
 async function findDrives() {
   try {
@@ -315,10 +362,11 @@ function drawMain() {
     return;
   }
   const list = rows();
-  if (!list.length) { m.innerHTML = query ? note('magnifying-glass', `Nothing here matches “${esc(query)}”`, 'Search looks in this folder only, not in the folders inside it.') : note('folder-open', 'This folder is empty', 'Copy files into it and they show here with their upload status.'); return; }
+  if (!list.length) { m.innerHTML = query ? note('magnifying-glass', `Nothing here matches “${esc(query)}”`, 'Search looks in this folder only, not in the folders inside it.') : emptyNote(); return; }
   const head = (key, text, more = '') => { const on = sort[0] === key; return `<button data-sort="${key}" aria-label="Sort by ${text}${on ? `, now ${sort[1] ? 'descending' : 'ascending'}` : ''}" class="${more} rounded text-left hover:text-ink ${on ? 'text-ink' : ''}">${text}${on ? icon(sort[1] ? 'caret-down' : 'caret-up', 'ml-1 text-[10px]') : ''}</button>`; };
   m.innerHTML = `${folder.keptOnly ? `<p role="status" class="flex shrink-0 gap-2.5 border-b border-line bg-raised px-6 py-2.5 text-warn">${icon('cloud-slash', 'mt-px text-lg')}<span>${name} can’t be reached, so this shows only what is kept on this PC. You can open and edit these files.</span></p>` : ''}<div class="cols h-10 shrink-0 border-b border-line px-6 text-xs text-mute">${head('name', 'Name')}${head('status', 'Upload')}${head('storage', 'Storage', 'c-keep')}${head('size', 'Size', 'c-size')}${head('modified', 'Modified', 'c-date')}<span></span></div>
-    <div id="list" tabindex="0" role="listbox" aria-multiselectable="true" aria-label="${esc(place.path ? base(place.path) : driveNow()?.label)}" class="group min-h-0 flex-1 overflow-auto px-3 outline-none"><div id="rows" class="relative" style="height:${list.length * ROW + PAD * 2}px"></div></div>`;
+    <div id="google" role="status" class="shrink-0"></div><div id="list" tabindex="0" role="listbox" aria-multiselectable="true" aria-label="${esc(place.path ? base(place.path) : driveNow()?.label)}" class="group min-h-0 flex-1 overflow-auto px-3 outline-none"><div id="rows" class="relative" style="height:${list.length * ROW + PAD * 2}px"></div></div>`;
+  drawGoogle();
   const l = $('list');
   l.onscroll = drawRows; l.onkeydown = listKeys;
   l.onfocus = () => { if (!cursor && l.matches(':focus-visible')) { cursor = rows()[0]; paint(); } };
@@ -545,7 +593,7 @@ function drawPanel() {
   const items = [...selected], one = items.length === 1 && items[0], files = items.filter(i => !i.dir);
   const t = one ? typeOf(one) : items.length ? [0, 'files', 'text-accent'] : place.path ? [0, 'folder-open', FOLDER[2]] : [0, 'google-drive-logo', 'text-accent'];
   const title = one ? one.name : items.length ? `${plural(items.length, 'item')} selected` : place.path ? base(place.path) : driveNow()?.label || '';
-  const about = one ? one.dir ? 'Folder' : `${t[3]}, ${size(one.size)}` : items.length ? files.length ? `${size(files.reduce((n, i) => n + i.size, 0))} in ${plural(files.length, 'file')}` : 'Folders' : plural(folder.items.length, 'item');
+  const about = one ? one.dir ? 'Folder' : `${t[3]}, ${size(one.size)}` : items.length ? files.length ? `${size(files.reduce((n, i) => n + i.size, 0))} in ${plural(files.length, 'file')}` : 'Folders' : plural(folder.items.length, 'item') + (notHere().length ? ` on this PC, ${notHere().length.toLocaleString()} more on Google` : '');
   const busy = one && opening.get(keyOf(place.drive, pathOf(one)));
   if (!one || busy || menuFor !== keyOf(place.drive, pathOf(one))) menuFor = null;
   const html = `<div class="flex items-center gap-3 p-5">${icon(t[1], `text-4xl ${t[2]}`, true)}<div class="min-w-0 flex-1"><h2 class="text-[15px] leading-snug font-semibold break-words">${esc(title)}</h2><p class="text-mute">${about}</p></div></div>
@@ -588,7 +636,7 @@ function showActions(i, x, y) {
   const bin = items => ['trash', 'Delete', 'Del', () => askDelete(items)];
   const policy = items => ['hard-drives', 'Policy', '', () => togglePolicies(items), 'policy'];
   const change = i && !busy && [...keep([i]), ['pencil-simple', 'Rename', 'F2', () => startRenaming(i)], bin([i])];
-  const groups = several ? [[policy(several)], [...keep(several), bin(several)]] : !i ? [[files('Open'), terminal, code], [['arrow-clockwise', 'Refresh', 'F5', refresh]]]
+  const groups = several ? [[policy(several)], [...keep(several), bin(several)]] : !i ? [[files('Open'), terminal, code], [['arrow-clockwise', 'Refresh', 'F5', refreshAll]]]
     : i.dir ? [[['folder', 'Open in SKDrive', 'Enter', () => open(i)], files('Open'), terminal, code], [policy([i])], change || []]
       : [busy ? [stop] : [['arrow-square-out', 'Open', 'Enter', () => open(i)], ['app-window', 'Open with…', '', () => open(i, 'chooser')], code], [files('Show Folder'), terminal], [policy([i])], change || []];
   actions = groups.flat().filter(Boolean);
@@ -849,7 +897,7 @@ $('search').onkeydown = e => {
 };
 addEventListener('keydown', e => {
   const act = e.altKey && e.key === 'ArrowLeft' ? () => step(back, forward) : e.altKey && e.key === 'ArrowRight' ? () => step(forward, back) : e.altKey && e.key === 'ArrowUp' ? goUp
-    : e.ctrlKey && e.key === 'f' && place.view === 'files' ? () => $('search').focus() : e.key === 'F5' || (e.ctrlKey && e.key === 'r') ? refresh : null;
+    : e.ctrlKey && e.key === 'f' && place.view === 'files' ? () => $('search').focus() : e.key === 'F5' || (e.ctrlKey && e.key === 'r') ? refreshAll : null;
   if (act) { e.preventDefault(); act(); }
 });
 addEventListener('mouseup', e => { if (e.button === 3) step(back, forward); if (e.button === 4) step(forward, back); });
@@ -859,7 +907,7 @@ addEventListener('contextmenu', e => { if (e.target.tagName !== 'INPUT') e.preve
 const narrow = matchMedia('(max-width: 860px)');
 narrow.onchange = () => { panelOpen = !narrow.matches; drawPanel(); };
 addEventListener('resize', drawRows);
-addEventListener('focus', () => { findDrives(); refresh(); });
+addEventListener('focus', () => { findDrives(); refresh(); if (Date.now() - google.at > 15000) askSoon(); });
 
 let drawing = false;
 function uploadsChanged() {
@@ -881,3 +929,4 @@ findApps();
 await findDrives();
 setInterval(findDrives, 5000);
 setInterval(refresh, 10000);
+setInterval(() => { if (Date.now() - google.at > 60000) askGoogle(); }, 5000);

@@ -1,7 +1,8 @@
 // Drives the real SKDrive window on a hidden display, against a real rclone mount of throwaway
 // local folders. Nothing goes to the internet and no real drive is touched.
 //   cargo build -p skdrive --bins --examples && cargo build -p skdrive-engine --example link && node tests/ui/window.mjs [SCREENSHOT_FOLDER]
-// PART=storage checks the storage choices instead. The two parts can run side by side.
+// PART=storage checks the storage choices instead, and PART=google a drive whose own list is out of date.
+// The parts can run side by side.
 // Needs rclone, FUSE, weston and WebKitWebDriver, and 21 GB free where temporary files go.
 import { spawn, execFileSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, statSync, copyFileSync, readdirSync } from 'node:fs';
@@ -27,7 +28,9 @@ put('Report 2.pdf', 1.8e6); put('Report 10.pdf', 9e5); put('Budget.ods', 2e5); p
 mkdirSync(at('remote/Large folder')); for (let i = 1; i <= 10000; i++) writeFileSync(at('remote/Large folder', `Photo ${String(i).padStart(5, '0')}.jpg`), '');
 writeFileSync(at('conf'), '[t]\ntype = local\n');
 const mount = `"${at('Demo Drive')}" --cache-dir ${at('cache')} --config ${at('conf')}`;
-writeFileSync(join(units, 'gdrive-demo.service'), `[Service]\nExecStart=/usr/bin/rclone mount t:${at('remote')} ${mount}\n`);
+// Stands in for losing the internet: asking Google fails while a file called `offline` is there.
+writeFileSync(at('bin/rclone'), `#!/bin/sh\necho "$*" >> ${at('asked')}\n[ -e ${at('offline')} ] && { echo 'no such host' >&2; exit 1; }\n[ -e ${at('slow')} ] && sleep 2\nexec /usr/bin/rclone "$@"\n`, { mode: 0o755 });
+writeFileSync(join(units, 'gdrive-demo.service'), `[Service]\nExecStart=${part === 'google' ? at('bin/rclone') : '/usr/bin/rclone'} mount t:${at('remote')} ${mount}${part === 'google' ? ' --exclude /Hidden/**' : ''}\n`);
 writeFileSync(join(units, 'gdrive-other.service'), `[Service]\nExecStart=/usr/bin/rclone mount t:${at('remote')} ${at('nowhere')} --cache-dir ${at('cache2')}\n`);
 writeFileSync(join(units, 'gdrive-broken.service'), '[Service]\nExecStart=/usr/bin/something else\n');
 writeFileSync(at('bin/xdg-open'), `#!/bin/sh\ncase "$1" in *.ods) exit 3;; esac\nreadlink /proc/$$/fd/2 > ${at('errors-go-to')}\nps -o pgid= $$ | tr -d ' ' > ${at('group')}; echo $$ >> ${at('group')}\nprintf '%s\\n' "$1" >> ${at('opened')}\n`, { mode: 0o755 });
@@ -42,7 +45,7 @@ writeFileSync(at('bin/systemctl'), `#!/bin/sh\necho "$*" >> ${at('systemctl-call
 const lines = name => existsSync(at(name)) ? readFileSync(at(name), 'utf8') : '';
 const opened = () => existsSync(at('opened')) ? readFileSync(at('opened'), 'utf8') : '';
 const mounted = () => readFileSync('/proc/self/mounts', 'utf8').includes(` ${at('Demo Drive').replace(' ', '\\040')} fuse.rclone`);
-const rclone = async () => { rmSync(at('run/gdrive-demo/rclone.sock'), { force: true }); const p = start('rclone', ['--config', at('conf'), 'mount', `t:${at('remote')}`, at('Demo Drive'), '--cache-dir', at('cache'), '--vfs-cache-mode', 'full', '--vfs-write-back', '2s', '--bwlimit', '3M', '--dir-cache-time', '1s', '--rc', '--rc-addr', `unix://${at('run/gdrive-demo/rclone.sock')}`]); await until('the mount', mounted); return p; };
+const rclone = async () => { rmSync(at('run/gdrive-demo/rclone.sock'), { force: true }); const p = start('/usr/bin/rclone', ['--config', at('conf'), 'mount', `t:${at('remote')}`, at('Demo Drive'), '--cache-dir', at('cache'), '--vfs-cache-mode', 'full', '--vfs-write-back', '2s', '--bwlimit', '3M', '--dir-cache-time', part === 'google' ? '1h' : '1s', '--rc', '--rc-addr', `unix://${at('run/gdrive-demo/rclone.sock')}`]); await until('the mount', mounted); return p; };
 const bus = `unix:path=${at('run/bus')}`; env.DBUS_SESSION_BUS_ADDRESS = bus;
 // Starts nothing by itself, so this PC's real desktop services can't be pulled into the test.
 writeFileSync(at('bus.conf'), `<busconfig><type>session</type><listen>${bus}</listen><auth>EXTERNAL</auth><policy context="default"><allow send_destination="*" eavesdrop="true"/><allow eavesdrop="true"/><allow own="*"/></policy></busconfig>`);
@@ -85,7 +88,7 @@ setTimeout(async () => { console.log('FAIL  took too long'); await tidy(); proce
 
 const checks = [];
 // The upload checks copy many files in. Keeping those as well would only get in their way.
-if (part === 'window') { mkdirSync(at('home/.local/state/skdrive'), { recursive: true }); writeFileSync(at('home/.local/state/skdrive/choices.json'), '{"new_files":"auto"}'); }
+if (part !== 'storage') { mkdirSync(at('home/.local/state/skdrive'), { recursive: true }); writeFileSync(at('home/.local/state/skdrive/choices.json'), '{"new_files":"auto"}'); }
 const check = async (name, f, of = 'window') => { if (of !== part) return; const t = Date.now(); try { await f(); console.log(`ok    ${name} (${((Date.now() - t) / 1000).toFixed(1)}s)`); } catch (e) { checks.push(name); console.log(`FAIL  ${name}: ${e.message}`); await shot(`failed-${checks.length}`).catch(() => {}); } };
 
 try {
@@ -169,6 +172,39 @@ try {
     assert.deepEqual((await names()).sort(), ['Budget.ods', 'Documents', 'New 2.zip', 'Renamed.pdf']); await shot('p7-offline'); writeFileSync(at('opened'), ''); await click('Renamed.pdf', 2); await until('it opens', () => opened().includes(kept('Renamed.pdf')));
     mountedBy = await rclone(); await until('everything is back', async () => (await names()).includes('Film.mp4'), 20000);
   }, 'storage');
+  // Here the mount remembers its lists for an hour, so only asking Google can find what was added elsewhere.
+  const strip = () => js(`return document.getElementById('google')?.innerText ?? ''`), online = () => rmSync(at('offline'), { force: true });
+  await check('a folder is only called empty once Google agrees', async () => {
+    writeFileSync(at('slow'), ''); await click('Empty folder', 2); await says('it is checking', main, /Checking Google/); assert.doesNotMatch(await main(), /is empty/);
+    await says('Google agrees', main, /This folder is empty/); rmSync(at('slow'));
+  }, 'google');
+  await check('files added elsewhere are named, though the mounted folder still looks empty', async () => {
+    for (let i = 1; i <= 7; i++) put(`Empty folder/Added ${i}.txt`, 10); put('Empty folder/Sub/x', 1); put('Empty folder/<b>odd & "name"', 1);
+    await type('\uE035'); await says('the names', main, /9 items on Google, not on this PC yet[\s\S]*Sub[\s\S]*And 4 more/); assert.doesNotMatch(await main(), /is empty/); assert.equal(await js(`return document.querySelectorAll('#main li b').length`), 0);
+    assert.deepEqual(readdirSync(at('Demo Drive/Empty folder')), []); assert.match(await panel(), /0 items on this PC, 9 more on Google/); await shot('g1-empty');
+  }, 'google');
+  await check('without an answer from Google nothing is called empty', async () => {
+    writeFileSync(at('offline'), ''); await press('#up'); await until('rows', () => row('Empty folder')); await says('the line', strip, /couldn’t be asked just now/); await shot('g2-offline-list');
+    await click('Empty folder', 2); await says('the message', main, /Google couldn’t be asked[\s\S]*doesn’t mean the folder is empty/); await shot('g3-offline-empty'); online();
+    await type('\uE035'); await says('it recovers', main, /9 items on Google/); await press('#up'); await until('rows', () => row('Film.mp4'));
+  }, 'google');
+  await check('above a list, extra names show without disturbing it, and hidden files are never named', async () => {
+    put('Hidden/secret.txt', 1); put('From the website.pdf', 10); await click('Film.mp4'); await type('\uE035');
+    await says('the strip', strip, /1 item on Google, not on this PC yet[\s\S]*From the website.pdf/); assert.doesNotMatch(await strip(), /Hidden/); assert.equal((await row('Film.mp4')).on, 'true'); assert(!(await names()).includes('From the website.pdf'));
+    for (const t of ['light', 'dark']) { await js(`document.documentElement.dataset.theme=arguments[0]`, t); await sleep(200); await shot(`g4-strip-${t}`); }
+  }, 'google');
+  await check('a waiting file is an ordinary row, and one deleted here is not called missing', async () => {
+    writeFileSync(at('Demo Drive/Mine.txt'), 'x'); await type('\uE035'); await until('it is listed', () => row('Mine.txt')); await sleep(1500); assert.doesNotMatch(await strip(), /Mine/);
+    await until('it uploads', () => existsSync(at('remote/Mine.txt'))); rmSync(at('Demo Drive/Mine.txt')); await type('\uE035'); await until('it goes', async () => !(await row('Mine.txt'))); await sleep(1500); assert.doesNotMatch(await strip(), /Mine/);
+  }, 'google');
+  await check('once the mount catches up they are ordinary rows', async () => {
+    mountedBy.kill('SIGHUP'); await until('the row', () => row('From the website.pdf'), 20000); await says('the strip goes', strip, ''); await press('#nav-settings'); await press('#back');
+  }, 'google');
+  await check('going quickly through folders asks Google only about the last one, and only ever reads', async () => {
+    await until('rows', () => row('Documents')); await sleep(1500); const before = lines('asked').split('\n').length;
+    for (let i = 0; i < 5; i++) { await js(`document.querySelector('#rows')`); await click('Pictures', 2); await says('in', heading, 'Pictures'); await press('#up'); await says('out', heading, /demo/i); await until('rows', () => row('Pictures')); }
+    await sleep(2500); const asked = lines('asked').trim().split('\n'); assert(asked.length - before < 8, `${asked.length - before} questions`); assert(asked.every(a => /^(lsjson|--config \S+ lsjson) /.test(a)), asked.find(a => !/lsjson/.test(a)));
+  }, 'google');
   await check('the states arrive by themselves, and a file with no record says Nothing waiting', async () => {
     await upload('Film.mp4', 'Nothing waiting'); assert.match(await tray(), /^Idle\n+No uploads waiting/); assert.equal(await js(`return document.getElementById('status').dataset.busy`), 'false');
     await click('Report 2.pdf'); await says('the advice', panel, /check it on Google before deleting/); await shot('2-browsing');

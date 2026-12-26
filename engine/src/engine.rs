@@ -71,7 +71,7 @@ mod tests {
 
     fn setup() -> (tempfile::TempDir, Mount) {
         let d = tempfile::tempdir().unwrap();
-        let m = Mount { id: "p".into(), label: "P".into(), path: "/none".into(), meta_root: d.path().join("meta"), socket: None, remote: "g:".into(), rclone: "rclone".into(), config: None, cache: d.path().into() };
+        let m = Mount { hides: Some(vec![]), id: "p".into(), label: "P".into(), path: "/none".into(), meta_root: d.path().join("meta"), socket: None, remote: "g:".into(), rclone: "rclone".into(), config: None, cache: d.path().into() };
         (d, m)
     }
 
