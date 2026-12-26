@@ -1,6 +1,6 @@
 //! Ties it together: scan a mount's buffer, work out what finished, and save before saying so.
 use crate::{
-    buffer::{self, Scan},
+    buffer::{self, Scan, State},
     mounts::Mount,
     tracker::{Finished, Tracker},
 };
@@ -17,7 +17,7 @@ pub struct Engine {
 
 #[derive(Debug)]
 pub struct Update {
-    /// Every file in the mount's buffer.
+    /// Every file in the mount's buffer, without the blank records of files that have gone (rule 10).
     pub files: Scan,
     /// What has just finished. Each is reported once.
     pub finished: Vec<Finished>,
@@ -38,11 +38,12 @@ impl Engine {
     ///
     /// On an error nothing is forgotten, and the next call tries again.
     pub fn poll(&mut self, mount: &Mount) -> io::Result<Update> {
-        let files = match buffer::scan(&mount.meta_root) {
+        let mut files = match buffer::scan(&mount.meta_root) {
             // Nothing has been buffered yet.
             Err(e) if e.kind() == io::ErrorKind::NotFound && !self.tracker.follows_any(&mount.id) => Scan::new(),
             scan => scan?,
         };
+        files.retain(|path, f| f.state != State::Unknown || !buffer::is_leftover(&mount.meta_root.join(path), &mount.buffered(path)));
         let at = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
         let mut next = self.tracker.clone();
         let (finished, changed) = next.update(&mount.id, &files, Instant::now(), at);

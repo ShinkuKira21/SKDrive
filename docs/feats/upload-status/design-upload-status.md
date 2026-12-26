@@ -25,7 +25,7 @@ record under `<buffer>/vfsMeta/<remote>/<path>`. The fields used are `Size`, `Di
 | --- | --- | --- |
 | `true` | Anything | Waiting |
 | `false` | Not empty | On Google |
-| `false` | Empty | Unknown |
+| `false` | Empty | Unknown, unless it is [only a leftover](design-engine.md#rules) of a deleted file |
 | Unreadable record | | Unknown |
 
 A missing record means the file was cleared, renamed or deleted. On its own it does not

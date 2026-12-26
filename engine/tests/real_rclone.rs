@@ -225,6 +225,38 @@ fn reading_is_not_uploading_and_an_emptied_buffer_is_not_missing() {
     assert_eq!(s.until_finished(&mut e, "new", b""), Outcome::Unconfirmed);
 }
 
+#[test]
+#[ignore = "needs rclone and FUSE"]
+fn a_file_deleted_while_open_does_not_stay_in_the_list() {
+    let s = Sandbox::new(&[]);
+    let mut e = s.engine();
+    // It depends on the moment, so several files are tried.
+    for n in 0..10 {
+        let at = s.file(&format!("held {n}"));
+        let mut held = fs::File::create(&at).unwrap();
+        held.write_all(b"soon gone").unwrap();
+        sleep(Duration::from_millis(30 * n));
+        fs::remove_file(&at).unwrap();
+        held.write_all(b", more").unwrap();
+    }
+    sleep(Duration::from_secs(3));
+    let left: Vec<String> = fs::read_dir(&s.mount.meta_root).unwrap().map(|f| f.unwrap().file_name().into_string().unwrap()).collect();
+    let name = left.first().expect("rclone no longer leaves records, so rule 10 may not be needed");
+    let old = std::time::SystemTime::now() - Duration::from_secs(120);
+    let files = e.poll(&s.mount).unwrap().files;
+    for name in &left {
+        assert_eq!(files[name].state, State::Unknown, "{name} is still new");
+        assert!(!s.mount.buffered(name).exists());
+        OpenOptions::new().write(true).open(s.mount.meta_root.join(name)).unwrap().set_modified(old).unwrap();
+    }
+    let u = e.poll(&s.mount).unwrap();
+    assert!(u.files.is_empty() && u.finished.is_empty(), "{u:?}");
+
+    // The same name can be used again.
+    fs::write(s.file(name), "back").unwrap();
+    assert_eq!(s.until_finished(&mut e, name, b"back"), Outcome::OnGoogle);
+}
+
 fn percent(p: &Progress) -> Option<u8> {
     if let Progress::Uploading { percent, .. } = p { *percent } else { None }
 }

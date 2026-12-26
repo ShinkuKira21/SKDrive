@@ -1,11 +1,11 @@
 //! The panel of uploads: see "The panel" in docs/feats/upload-status/design-notifications.md.
 use crate::list::{words, Is, Picture, Row, Shown, Tone};
-use gtk::{gio, glib, pango, prelude::*};
+use gtk::{gdk, gdk_pixbuf, gio, glib, pango, prelude::*};
 use skdrive_engine::{
     link::{follow, socket_in},
     mounts::Folders,
 };
-use std::{path::Path, sync::mpsc, thread, time::Duration};
+use std::{io::Cursor, path::Path, sync::mpsc, thread, time::Duration};
 
 pub const WIDTH: i32 = 340;
 const LIST_HEIGHT: i32 = 320;
@@ -24,8 +24,12 @@ fn is_dark() -> bool {
     known && gio::Settings::new("org.gnome.desktop.interface").string("color-scheme") == "prefer-dark"
 }
 
-fn dress() {
-    let dark = is_dark();
+/// ui/logo.svg and ui/name-*.svg, drawn with `rsvg-convert -h 72` and `-h 30`: twice the size shown, for sharp screens.
+const LOGO: &[u8] = include_bytes!("../../../icons/logo.png");
+const NAME_DARK: &[u8] = include_bytes!("../../../icons/name-dark.png");
+const NAME_LIGHT: &[u8] = include_bytes!("../../../icons/name-light.png");
+
+fn dress(dark: bool) {
     if let Some(s) = gtk::Settings::default() {
         s.set_gtk_application_prefer_dark_theme(dark);
     }
@@ -35,7 +39,6 @@ fn dress() {
         frame > border {{ border: 1px solid {line}; }}
         scrolledwindow, viewport {{ background: {bg}; }}
         .line {{ background: {line}; min-height: 1px; }}
-        .title {{ font-weight: bold; }}
         .small {{ font-size: smaller; }}
         .mute {{ color: {mute}; }} .accent {{ color: {accent}; }} .warn {{ color: {warn}; }} .good {{ color: {good}; }}
         progressbar trough, progressbar progress {{ min-height: 4px; border: none; border-radius: 2px; }}
@@ -46,9 +49,27 @@ fn dress() {
         .open:focus {{ outline: 1px solid {accent}; outline-offset: -3px; }}"
     );
     let look = gtk::CssProvider::new();
-    if let (Ok(()), Some(screen)) = (look.load_from_data(css.as_bytes()), gtk::gdk::Screen::default()) {
+    if let (Ok(()), Some(screen)) = (look.load_from_data(css.as_bytes()), gdk::Screen::default()) {
         gtk::StyleContext::add_provider_for_screen(&screen, &look, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
     }
+}
+
+/// Read here, because the toolkit starts another program to read a picture.
+fn pixels(png: &[u8]) -> Option<gdk_pixbuf::Pixbuf> {
+    let mut reader = png::Decoder::new(Cursor::new(png)).read_info().ok()?;
+    let mut rgba = vec![0; reader.output_buffer_size()?];
+    let i = reader.next_frame(&mut rgba).ok()?;
+    if (i.color_type, i.bit_depth) != (png::ColorType::Rgba, png::BitDepth::Eight) {
+        return None;
+    }
+    let (w, h, row) = (i.width as i32, i.height as i32, i.line_size as i32);
+    Some(gdk_pixbuf::Pixbuf::from_bytes(&glib::Bytes::from_owned(rgba), gdk_pixbuf::Colorspace::Rgb, true, 8, w, h, row))
+}
+
+fn picture(png: &[u8]) -> gtk::Image {
+    let shown = gtk::Image::from_surface(pixels(png).and_then(|p| p.create_surface(2, None::<&gdk::Window>)).as_ref());
+    shown.set_halign(gtk::Align::Start);
+    shown
 }
 
 fn text(says: &str, classes: &[&str]) -> gtk::Label {
@@ -104,15 +125,24 @@ fn draw_row(row: &Row) -> gtk::Box {
 
 /// Everything in the panel. It keeps itself up to date.
 pub fn build() -> gtk::Box {
-    dress();
+    let dark = is_dark();
+    dress(dark);
     let all = gtk::Box::new(gtk::Orientation::Vertical, 0);
     all.set_size_request(WIDTH, -1);
 
-    let head = gtk::Box::new(gtk::Orientation::Vertical, 2);
+    let head = gtk::Box::new(gtk::Orientation::Horizontal, 12);
     head.set_border_width(12);
-    head.add(&text("SKDrive", &["title"]));
+    head.add(&picture(LOGO));
+    let beside = gtk::Box::new(gtk::Orientation::Vertical, 5);
+    beside.set_valign(gtk::Align::Center);
+    let name = picture(if dark { NAME_DARK } else { NAME_LIGHT });
+    if let Some(a) = name.accessible() {
+        a.set_name("SKDrive");
+    }
+    beside.add(&name);
     let top = text("", &["small"]);
-    head.add(&top);
+    beside.add(&top);
+    head.pack_start(&beside, true, true, 0);
     all.add(&head);
     let line = || {
         let l = gtk::Box::new(gtk::Orientation::Horizontal, 0);
@@ -187,4 +217,14 @@ fn draw(shown: &Shown, top: &gtk::Label, list: &gtk::Box) {
         list.add(&more);
     }
     list.show_all();
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_logo_and_name_can_be_drawn() {
+        for png in [super::LOGO, super::NAME_DARK, super::NAME_LIGHT] {
+            assert!(super::pixels(png).is_some());
+        }
+    }
 }

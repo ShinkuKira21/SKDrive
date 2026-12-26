@@ -100,7 +100,7 @@ Asked for by the maintainer on 26 December 2026, like OneDrive's on Windows. Unt
 
 | Part | What it shows |
 | --- | --- |
-| Top | How many files aren't on Google yet, "No uploads waiting", or why SKDrive can't say |
+| Top | SKDrive's logo and name, as in the window. Below them, how many files aren't on Google yet, "No uploads waiting", or why SKDrive can't say |
 | List | Files uploading, then waiting, then unknown, then finished with the newest first. An upload has a progress bar |
 | Bottom | **Open in SKDrive**, which opens the window |
 
