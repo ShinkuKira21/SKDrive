@@ -63,6 +63,10 @@ const click = async (name, times = 1, key) => {
 };
 const KEY = { enter: '\uE007', down: '\uE015', end: '\uE010', back: '\uE003', esc: '\uE00C', shift: '\uE008', ctrl: '\uE009' };
 const type = keys => wd('POST', `/session/${id}/actions`, { actions: [{ type: 'key', id: 'k', actions: [...keys].flatMap(value => [{ type: 'keyDown', value }, { type: 'keyUp', value }]) }] });
+const popup = () => js(`const p = document.getElementById('transfers'); return p.dataset.open === 'true' ? 'open ' + p.innerText : ''`);
+const move = (x, y, clicks = false) => wd('POST', `/session/${id}/actions`, { actions: [{ type: 'pointer', id: 'm', parameters: { pointerType: 'mouse' }, actions: [{ type: 'pointerMove', x, y, duration: 0 }, ...(clicks ? [{ type: 'pointerDown', button: 0 }, { type: 'pointerUp', button: 0 }] : [])] }] });
+const middle = sel => js(`const b = document.querySelector(arguments[0]).getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2].map(Math.round)`, sel);
+const hover = async () => { await move(...await middle('#tray')); await until('the list opens', popup); }, away = async () => { await move(420, 20); await until('the list closes', async () => !(await popup())); };
 const press = sel => js(`document.querySelector(arguments[0]).click()`, sel);
 const says = (what, f, text, ms) => until(what, async () => (text instanceof RegExp ? text.test(await f()) : (await f()) === text), ms);
 const upload = (name, text, ms) => until(`${name} says ${text}`, async () => { const u = (await row(name))?.up; return text instanceof RegExp ? text.test(u) : u === text; }, ms);
@@ -105,13 +109,13 @@ try {
   });
   await check('without the background program, browsing works and nothing is called safe', async () => {
     await upload('Film.mp4', 'Unknown'); assert.match(await tray(), /Upload status is off/); await shot('1-background-off');
-    await press('#tray'); await says('the offer', main, /Turn it on/); await press('#start');
+    await hover(); await says('the offer', popup, /Turn it on/); await press('#transfers [data-start]');
     await says('the reason', () => js(`return document.getElementById('toasts').innerText`), /couldn’t be turned on|isn’t installed/);
-    await press('#back'); await says('the drive', heading, /demo/i);
+    await away(); assert.match(await heading(), /demo/i);
   });
   let bg = background();
   await check('the states arrive by themselves, and a file with no record says Nothing waiting', async () => {
-    await upload('Film.mp4', 'Nothing waiting'); assert.match(await tray(), /^Idle\n+No uploads waiting/); assert.equal(await js(`return document.getElementById('tray').dataset.busy`), 'false');
+    await upload('Film.mp4', 'Nothing waiting'); assert.match(await tray(), /^Idle\n+No uploads waiting/); assert.equal(await js(`return document.getElementById('status').dataset.busy`), 'false');
     await click('Report 2.pdf'); await says('the advice', panel, /check it on Google before deleting/); await shot('2-browsing');
   });
   await check('a copied file goes Waiting, Uploading, On Google, and never looks safe early', async () => {
@@ -120,13 +124,14 @@ try {
     await until('On Google', async () => {
       const u = (await row('New backup.zip'))?.up; if (u && seen.at(-1) !== u) seen.push(u);
       if (u === 'On Google') assert.equal(statSync(at('remote/New backup.zip')).size, 24e6);
-      if (/Uploading \d/.test(u) && !shown) { shown = true; await click('New backup.zip'); await says('the panel', panel, /Keep the original/); await shot('3-uploading'); assert.match(await tray(), /^Uploading…/); assert.equal(await js(`return document.getElementById('tray').dataset.busy`), 'true'); await press('#tray'); await says('Transfers', main, /Uploading \(1\)[\s\S]*New backup.zip/); await shot('4-transfers'); await press('#back'); }
+      if (/Uploading \d/.test(u) && !shown) { shown = true; await click('New backup.zip'); await says('the panel', panel, /Keep the original/); await shot('3-uploading'); assert.match(await tray(), /^Uploading…/); assert.equal(await js(`return document.getElementById('status').dataset.busy`), 'true'); await hover(); await says('the pop-up', popup, /Current \(1\)[\s\S]*New backup.zip[\s\S]*Uploading \d+%/); await until('its bar', () => js(`return document.querySelectorAll('#transfers li .rounded-full').length > 0`)); await sleep(200); await shot('4-transfers'); assert((await names()).includes('Film.mp4'), 'the files stay in view'); await type(KEY.esc); assert.equal(await popup(), ''); await away(); }
       return u === 'On Google';
     }, 30000);
     console.log(`      ${[...new Set(seen.map(s => s.replace(/\d+/, 'N')))].join(' > ')}`);
     assert(seen.includes('Waiting') || seen.some(s => s.startsWith('Uploading')), seen.join()); assert(shown, 'no progress was seen'); assert(!seen.includes('Nothing waiting'), seen.join());
     await click('New backup.zip'); await says('the panel', panel, /safe to delete the original/);
-    await press('#tray'); await says('finished', main, /On Google \(1\)/); await press('[data-file]'); await until('the file is shown', async () => (await row('New backup.zip'))?.on === 'true');
+    await hover(); await says('finished', popup, /Completed \(1\)[\s\S]*New backup.zip/); await sleep(250); await shot('4-completed'); await press('[data-maximise]'); await says('the view', heading, 'Transfers'); assert.equal(await popup(), '', 'the box closes'); await says('the same file', main, /On Google \(1\)[\s\S]*New backup.zip[\s\S]*24 MB/); await shot('4-maximised'); await press('#back'); await says('back', heading, /demo/i); await until('rows', () => row('Film.mp4')); await away(); await hover(); await sleep(600); assert.match(await popup(), /Completed/, 'it stays open under the pointer'); await press('#transfers [data-file]'); await until('the file is shown', async () => (await row('New backup.zip'))?.on === 'true'); await away();
+    const spot = await middle('#tray'); await move(...spot); await until('the list opens', popup); await move(...spot, true); await says('a click opens the view', heading, 'Transfers'); assert.equal(await popup(), ''); await away(); await press('#back'); await says('back', heading, /demo/i); await until('rows', () => row('Film.mp4')); await click('New backup.zip');
   });
   await check('killing the background program makes everything Unknown, and it recovers', async () => {
     await end(bg); await upload('New backup.zip', 'Unknown', 11000); await says('the panel', panel, /can’t be checked/);
@@ -230,10 +235,10 @@ try {
     await click('Report 2.pdf'); await press('#panel [data-act=save]'); await says('done', toasts, 'Downloaded Report 2.pdf to Desktop'); same('home/Desktop/Report 2.pdf', 'remote/Report 2.pdf');
     writeFileSync(at('home/Desktop/Report 2.pdf'), 'mine'); await clear(); await key('d', { ctrlKey: true }); await says('a new name', toasts, 'Downloaded Report 2.pdf to Desktop as Report 2 (1).pdf'); assert.equal(readFileSync(at('home/Desktop/Report 2.pdf'), 'utf8'), 'mine');
     await clear(); await click('Documents'); await click('Pictures', 1, KEY.ctrl); await press('#panel [data-act=save]'); await says('both', toasts, 'Downloaded 2 items to Desktop', 20000); same('home/Desktop/Pictures/Holiday/beach.jpg', 'remote/Pictures/Holiday/beach.jpg'); assert.equal(readdirSync(at('home/Desktop/Documents')).length, 2);
-    put('Slow.bin', 12e6); await until('it is listed', async () => { await key('F5'); return row('Slow.bin'); }); await clear(); await click('Slow.bin'); await key('d', { ctrlKey: true }); await upload('Slow.bin', /Downloading \d+%/); await shot('14-downloading'); assert.match(await tray(), /^Downloading…/); await press('#tray'); await says('the list', main, /Downloading \(1\)[\s\S]*Slow.bin[\s\S]*\d+%[\s\S]*Stop/); await shot('18-downloads'); await press('#back'); await until('rows', () => row('Slow.bin')); await click('Slow.bin'); assert(!desktop().includes('Slow.bin'), 'it has no name until it is whole');
+    put('Slow.bin', 12e6); await until('it is listed', async () => { await key('F5'); return row('Slow.bin'); }); await clear(); await click('Slow.bin'); await key('d', { ctrlKey: true }); await upload('Slow.bin', /Downloading \d+%/); await shot('14-downloading'); assert.match(await tray(), /^Downloading…/); await hover(); await says('the list', popup, /Current \(1\)[\s\S]*Slow.bin[\s\S]*\d+%[\s\S]*Stop/); await sleep(200); await shot('18-downloads'); await click('Slow.bin'); await until('it closes', async () => !(await popup())); assert(!desktop().includes('Slow.bin'), 'it has no name until it is whole');
     await press('#panel [data-act=stop]'); await says('stopped', toasts, 'Download stopped'); await until('nothing left behind', () => !desktop().some(n => n.endsWith('.part'))); assert.deepEqual(desktop(), ['Documents', 'Pictures', 'Report 2 (1).pdf', 'Report 2.pdf']);
     await says('idle again', tray, /^Idle/);
-    await clear(); await key('d', { ctrlKey: true }); await upload('Slow.bin', /Downloading \d+%/); await press('#tray'); await until('Stop', () => js(`return !!document.querySelector('[data-stop]')`)); await press('[data-stop]'); await says('stopped', toasts, 'Download stopped'); await press('#back'); await until('rows', () => row('Budget.ods'));
+    await clear(); await key('d', { ctrlKey: true }); await upload('Slow.bin', /Downloading \d+%/); await hover(); await until('Stop', () => js(`return !!document.querySelector('[data-stop]')`)); await press('[data-stop]'); await says('stopped', toasts, 'Download stopped'); assert.match(await popup(), /Completed/, 'it stays open'); await away();
     mkdirSync(at('Picked folder')); await clear(); await click('Budget.ods'); await js(`document.querySelector('[aria-selected=true] [data-more]').click()`); await js(`[...document.querySelectorAll('#menu [role=menuitem]')].find(e => e.innerText.includes('Download to…')).click()`); await says('the picked folder', toasts, 'Downloaded Budget.ods to Picked folder'); same('Picked folder/Budget.ods', 'remote/Budget.ods');
     put('Plan.docx', 0); await until('it is listed', async () => { await key('F5'); return row('Plan.docx'); }); await clear(); await click('Plan.docx'); await key('d', { ctrlKey: true }); await says('why not', toasts, /1 Google document can’t be downloaded/);
   });
@@ -264,7 +269,7 @@ try {
     const theme = await js(`return document.documentElement.dataset.theme`);
     for (const [width, height, wide] of [[1280, 760, 128], [800, 420, 80], [640, 420, 28]]) {
       await wd('POST', `/session/${id}/window/rect`, { width, height });
-      for (const t of ['light', 'dark']) { await js(`document.documentElement.dataset.theme=arguments[0]`, t); await until('it is drawn', async () => (await look()).wide === wide); assert.deepEqual(await look(), { pictures: [`phoenix-idle-${t}.svg`], wide, fits: true }, `${width}x${height} ${t}`); await sleep(200); await shot(`19-status-${width}-${t}`); }
+      for (const t of ['light', 'dark']) { await js(`document.documentElement.dataset.theme=arguments[0]`, t); await until('it is drawn', async () => (await look()).wide === wide); assert.deepEqual(await look(), { pictures: [`phoenix-idle-${t}.svg`], wide, fits: true }, `${width}x${height} ${t}`); await sleep(200); await shot(`19-status-${width}-${t}`); await hover(); await sleep(250); const at = await js(`const p = document.getElementById('transfers').getBoundingClientRect(), s = document.querySelector('aside').offsetWidth; const narrow = innerWidth < 760, d = document.getElementById('drives').getBoundingClientRect(), n = document.getElementById('nav-settings').getBoundingClientRect(); return p.top >= 0 && p.bottom <= innerHeight && p.height >= 100 && n.bottom <= innerHeight && document.getElementById('transfers').scrollWidth <= Math.ceil(p.width) && (narrow ? p.left >= s && p.right <= innerWidth : p.right <= s && d.height >= 40 && d.bottom <= document.getElementById('status').getBoundingClientRect().top)`); assert(at, `the list fits ${width}x${height}`); await shot(`20-popup-${width}-${t}`); await away(); }
     }
     await js(`document.documentElement.dataset.theme=arguments[0]`, theme); await wd('POST', `/session/${id}/window/rect`, { width: 1280, height: 760 });
   });
