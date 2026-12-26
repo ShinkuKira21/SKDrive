@@ -78,7 +78,7 @@ Chosen by the maintainer on 26 December 2026.
 
 - `src-tauri/install.sh` builds the window and adds it to the app menu for one user, with its icons.
   `--remove` undoes it.
-- The top bar has [its own two icons](../upload-status/design-notifications.md#the-top-bar-icon), made from the logo's phoenix.
+- The top bar has [its own icons](../upload-status/design-notifications.md#the-top-bar-icon), two gold phoenixes.
 - The logo never carries a tick. In SKDrive a tick means a file is on Google, and the logo is always showing.
 - The pictures were drafted with the Juggernaut XL v9 image model, then redrawn as vector shapes.
 
