@@ -23,12 +23,31 @@ at its new place until the move has finished.
 
 | Step | Feature | What it gives | Status |
 | --- | --- | --- | --- |
-| 1 | [Upload status](../feats/upload-status/design-upload-status.md) | Waiting, uploading with percentage and time left, on Google, and a notification when it is safe to delete the original | Proposed |
+| 1 | [Upload status](../feats/upload-status/design-upload-status.md) | Waiting, uploading with percentage and time left, on Google, and a notification when it is safe to delete the original | Built |
 | 2 | [Keep choices](../feats/keep-choices/design-keep-choices.md) | Keep on this PC, Keep for 30 days, Automatic or Cloud only, for each file or folder | Built |
 | 3 | [Queue](../feats/queue/design-queue.md) | Move, rename at the new place, then copy from there, all queued in advance | Proposed |
-| 4 | [File explorer](../feats/interface/design-interface.md) | Browsing, a details panel, and actions: download, open, rename and delete | Approved |
+| 4 | [File explorer](../feats/interface/design-interface.md) | Browsing, a details panel, and actions: download, open, rename and delete | Built |
 
 The first version has steps 1, 2 and 4 together. The queue follows.
+
+## Now
+
+As of 26 December 2026, steps 1, 2 and 4 are on `master` and public. Nothing is Verified yet.
+
+Being built, each on its own lane and not on `master`:
+
+- [What Google has](../feats/interface/design-interface.md#what-google-has): files added on Google's website or another
+  device are named before the mounted folder shows them, and a folder is only called empty once Google agrees.
+- A small panel of uploads when the top bar icon is clicked.
+
+Still open for the first version:
+
+- Delete refuses a folder that is a shortcut. That is tested with a stand-in, but not yet with a real Google shortcut.
+- [OneDrive](../feats/interface/design-interface.md#onedrive): whether its upload states can be read has to be checked.
+- What [Keep choices](../feats/keep-choices/design-keep-choices.md#not-built-yet) leaves out.
+- There is no packaged installer or first-time setup.
+
+After that comes the queue. It has open questions to answer before it can be built.
 
 Statuses are defined in the [working protocol](../working-protocol.md#feature-status).
 

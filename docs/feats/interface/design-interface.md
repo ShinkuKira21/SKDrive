@@ -1,6 +1,6 @@
 # Interface
 
-**Status:** Approved by the maintainer on 25 December 2026, with its prototype. It comes from
+**Status:** Built, except for OneDrive and the note on shared items. Approved by the maintainer on 25 December 2026, with its prototype. It comes from
 their mockups of the same day. The prototype uses sample data, and the window itself has
 been tried only in a sandbox with local folders. Layout, browsing, the upload column, the details
 panel, Transfers, the right-click menu, the file actions and the storage choices are built.
