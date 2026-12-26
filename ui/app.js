@@ -33,7 +33,7 @@ const typeOf = i => i.dir ? FOLDER : TYPES.find(t => t[0].test(i.name)) || FILE;
 
 /* ---------- state ---------- */
 const picture = new Picture();
-let drives = [], problems = [], found = false;
+let drives = [], problems = [], found = false, hasCode = false;
 let place = { view: 'files', drive: null, path: '' }, back = [], forward = [];
 let folder = { is: 'loading', items: [] }, visit = 0, refreshing = false;
 let query = '', sort = ['name', false], shown = null; // `shown` is the sorted, filtered list
@@ -53,7 +53,8 @@ const troubleText = (t, what) => ({
   missing: `${what} isn’t there any more`,
   stopped: `Download stopped`,
   no_room: `Not enough space on this PC to download ${what}. It needs ${size(t?.detail?.needed || 0)}, and ${size(t?.detail?.free || 0)} is free`,
-  no_app: `No app could open ${what}`,
+  no_chooser: `${what} wasn’t opened. The list of apps couldn’t be shown`,
+  no_code: `VS Code couldn’t open ${what}`,
 })[t?.kind] || `${what} couldn’t be opened. ${t?.detail || t || ''}`;
 
 function cell(i) {
@@ -153,9 +154,9 @@ async function refresh() {
 
 async function findDrives() {
   try {
-    const before = JSON.stringify([drives, problems, found]);
-    ({ drives, problems } = await invoke('drives')); found = true;
-    if (JSON.stringify([drives, problems, found]) === before) return;
+    const before = JSON.stringify([drives, problems, found, hasCode]);
+    ({ drives, problems, code: hasCode } = await invoke('drives')); found = true;
+    if (JSON.stringify([drives, problems, found, hasCode]) === before) return;
   } catch (e) { found = true; problems = [{ service: 'SKDrive', reason: e?.detail || 'can’t look for drives' }]; }
   if (place.view === 'files' && !driveNow()) {
     const first = drives.find(d => d.connected) || drives[0];
@@ -226,7 +227,7 @@ function drawMain() {
   const list = rows();
   if (!list.length) { m.innerHTML = query ? note('magnifying-glass', `Nothing here matches “${esc(query)}”`, 'Search looks in this folder only, not in the folders inside it.') : note('folder-open', 'This folder is empty', 'Copy files into it and they show here with their upload status.'); return; }
   const head = (key, text, more = '') => { const on = sort[0] === key; return `<button data-sort="${key}" aria-label="Sort by ${text}${on ? `, now ${sort[1] ? 'descending' : 'ascending'}` : ''}" class="${more} rounded text-left hover:text-ink ${on ? 'text-ink' : ''}">${text}${on ? icon(sort[1] ? 'caret-down' : 'caret-up', 'ml-1 text-[10px]') : ''}</button>`; };
-  m.innerHTML = `<div class="cols h-10 shrink-0 border-b border-line px-6 text-xs text-mute">${head('name', 'Name')}${head('status', 'Upload')}${head('size', 'Size', 'c-size')}${head('modified', 'Modified', 'c-date')}</div>
+  m.innerHTML = `<div class="cols h-10 shrink-0 border-b border-line px-6 text-xs text-mute">${head('name', 'Name')}${head('status', 'Upload')}${head('size', 'Size', 'c-size')}${head('modified', 'Modified', 'c-date')}<span></span></div>
     <div id="list" tabindex="0" role="listbox" aria-multiselectable="true" aria-label="${esc(place.path ? base(place.path) : driveNow()?.label)}" class="group min-h-0 flex-1 overflow-auto px-3 outline-none"><div id="rows" class="relative" style="height:${list.length * ROW + PAD * 2}px"></div></div>`;
   const l = $('list');
   l.onscroll = drawRows; l.onkeydown = listKeys;
@@ -234,10 +235,11 @@ function drawMain() {
   l.onclick = e => {
     const i = hit(e);
     if (!i) return choose([]);
+    if (e.target.closest('[data-more]')) { const b = e.target.closest('[data-more]').getBoundingClientRect(); return showActions(i, b.right, b.bottom); }
     if (e.target.closest('[data-pick]') || e.ctrlKey) { selected.has(i) ? selected.delete(i) : selected.add(i); cursor = anchor = i; return changed(); }
     e.shiftKey ? range(i) : choose([i]);
   };
-  l.ondblclick = e => { const i = hit(e); if (i && !e.ctrlKey && !e.shiftKey && !e.target.closest('[data-pick]')) open(i); };
+  l.ondblclick = e => { const i = hit(e); if (i && !e.ctrlKey && !e.shiftKey && !e.target.closest('[data-pick],[data-more]')) open(i); };
   drawRows();
 }
 const hit = e => { const r = e.target.closest('[data-id]'); return r && rows().find(i => i.id == r.dataset.id); };
@@ -266,7 +268,7 @@ function drawRows() {
   const all = rows(), from = Math.max(0, Math.floor(l.scrollTop / ROW) - 5), to = Math.min(all.length, from + Math.ceil(l.clientHeight / ROW) + 11);
   $('rows').innerHTML = all.slice(from, to).map((i, n) => `<div id="row-${i.id}" data-id="${i.id}" role="option" aria-selected="${selected.has(i)}" aria-posinset="${from + n + 1}" aria-setsize="${all.length}" style="top:${(from + n) * ROW + PAD}px;height:${ROW - 2}px" class="${rowClass(i)}">
       <span class="flex min-w-0 items-center gap-2.5"><button data-pick tabindex="-1" aria-label="Select ${esc(i.name)}" class="grid size-7 shrink-0 place-items-center text-2xl">${pick(i)}</button><span class="truncate" title="${esc(i.name)}">${esc(i.name)}</span></span>
-      <span data-up class="min-w-0">${cell(i)}</span><span class="c-size text-mute tabular-nums">${i.dir ? '' : size(i.size)}</span><span class="c-date text-mute">${day(i.modified)}</span></div>`).join('');
+      <span data-up class="min-w-0">${cell(i)}</span><span class="c-size text-mute tabular-nums">${i.dir ? '' : size(i.size)}</span><span class="c-date text-mute">${day(i.modified)}</span><button data-more tabindex="-1" aria-label="Actions for ${esc(i.name)}" class="grid size-7 place-items-center rounded-md text-lg text-mute opacity-0 group-hover/row:opacity-100 group-aria-selected/row:opacity-100 hover:bg-line hover:text-ink">${icon('dots-three')}</button></div>`).join('');
   markCursor();
 }
 function drawCells() {
@@ -282,6 +284,11 @@ function reveal(i) {
   drawRows();
 }
 function listKeys(e) {
+  if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+    e.preventDefault();
+    const i = selected.size === 1 ? [...selected][0] : cursor, r = i && $(`row-${i.id}`), b = (r || e.currentTarget).getBoundingClientRect();
+    return showActions(r ? i : null, b.left + 48, r ? b.bottom : b.top + 16);
+  }
   if (e.altKey || e.metaKey) return;
   const all = rows(), at = all.indexOf(cursor), page = Math.max(1, Math.floor(e.currentTarget.clientHeight / ROW) - 1);
   if (e.ctrlKey) { if (e.key === 'a') { e.preventDefault(); selected = new Set(all); changed(); } return; }
@@ -296,13 +303,13 @@ function listKeys(e) {
 }
 
 /* ---------- opening ---------- */
-async function open(i) {
-  if (i.dir) return go({ path: pathOf(i) });
+async function open(i, how = 'default', what = i.name) {
+  if (i.dir && how === 'default') return go({ path: pathOf(i) });
   const drive = place.drive, path = pathOf(i), key = keyOf(drive, path);
   if (opening.has(key)) return;
   opening.set(key, { percent: null }); shownOpening();
-  try { await invoke('open_file', { drive, path }); }
-  catch (t) { toast(troubleText(t, i.name)); }
+  try { await invoke('open_file', { drive, path, with: how }); }
+  catch (t) { toast(troubleText(t, what)); }
   opening.delete(key); shownOpening();
 }
 /** The buttons in the details panel open things outside SKDrive. `what` is only for messages. */
@@ -314,6 +321,21 @@ function shownOpening() { drawCells(); drawPanel(); }
 listen('downloading', ({ payload: p }) => { const key = keyOf(p.drive, p.path); if (opening.has(key)) { opening.set(key, { percent: p.percent }); shownOpening(); } });
 
 /* ---------- details ---------- */
+/** The item whose Open menu is showing. */
+let menuFor = null;
+/** Ways to open an item, besides its default app. */
+const ways = i => [...(i.dir ? [] : [['chooser', 'app-window', 'Open with…']]), ...(hasCode ? [['code', 'code', 'Open with VS Code']] : [])];
+function openButton(i) {
+  const more = ways(i), showing = menuFor === keyOf(place.drive, pathOf(i));
+  if (!more.length) return '<button class="btn btn-main flex-1" data-act="open">Open</button>';
+  return `<div class="flex flex-1" data-menu><button class="btn btn-main flex-1 rounded-r-none" data-act="open">Open</button><button class="btn btn-main rounded-l-none border-l-white/30" data-act="more" aria-label="More ways to open" title="More ways to open" aria-haspopup="menu" aria-expanded="${showing}">${icon('caret-down')}</button>
+    ${showing ? `<div role="menu" aria-label="More ways to open" class="absolute inset-x-5 top-full z-20 -mt-4 rounded-lg border border-line bg-raised p-1 shadow-lg shadow-black/25">${more.map(([act, pic, text]) => `<button role="menuitem" tabindex="-1" class="menu-item" data-act="${act}">${icon(pic, 'text-lg text-mute')}${text}</button>`).join('')}</div>` : ''}</div>`;
+}
+function showMenu(on, focus) {
+  menuFor = on ? keyOf(place.drive, pathOf([...selected][0])) : null;
+  drawPanel();
+  if (focus) $('panel').querySelector(on ? '[role=menuitem]' : '[data-act=more]')?.focus();
+}
 function drawPanel() {
   const p = $('panel'), show = panelOpen && place.view === 'files' && folder.is === 'ready';
   p.classList.toggle('hidden', !show); $('details').setAttribute('aria-pressed', panelOpen);
@@ -323,8 +345,9 @@ function drawPanel() {
   const title = one ? one.name : items.length ? `${plural(items.length, 'item')} selected` : place.path ? base(place.path) : driveNow()?.label || '';
   const about = one ? one.dir ? 'Folder' : `${t[3]}, ${size(one.size)}` : items.length ? files.length ? `${size(files.reduce((n, i) => n + i.size, 0))} in ${plural(files.length, 'file')}` : 'Folders' : plural(folder.items.length, 'item');
   const busy = one && opening.get(keyOf(place.drive, pathOf(one)));
+  if (!one || busy || menuFor !== keyOf(place.drive, pathOf(one))) menuFor = null;
   const html = `<div class="flex items-center gap-3 p-5">${icon(t[1], `text-4xl ${t[2]}`, true)}<div class="min-w-0 flex-1"><h2 class="text-[15px] leading-snug font-semibold break-words">${esc(title)}</h2><p class="text-mute">${about}</p></div></div>
-    ${one || !items.length ? `<div class="flex flex-wrap gap-2 px-5 pb-5">${busy && busy.percent !== null ? '<button class="btn flex-1" data-act="stop">Stop downloading</button>' : `<button class="btn btn-main flex-1" data-act="open">Open</button>`}<button class="btn flex-1" data-act="terminal">Open in Terminal</button></div>` : ''}
+    ${one || !items.length ? `<div class="relative flex gap-2 px-5 pb-5">${busy && busy.percent !== null ? '<button class="btn flex-1" data-act="stop">Stop downloading</button>' : one ? openButton(one) : '<button class="btn btn-main flex-1" data-act="open">Open</button>'}<button class="btn flex-1" data-act="terminal">Open in Terminal</button></div>` : ''}
     <section class="border-t border-line p-5" aria-label="Upload status">${statusBox(items)}</section>
     ${one ? `<dl class="border-t border-line p-5"><dt class="text-xs text-mute">Modified</dt><dd>${one.modified ? new Date(one.modified).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : 'Unknown'}</dd></dl>` : items.length ? '' : '<p class="border-t border-line p-5 text-mute">Click a file or folder to see its details. Double-click to open it.</p>'}`;
   if (p.dataset.now === html) return;
@@ -337,8 +360,55 @@ $('panel').onclick = e => {
   const path = i ? pathOf(i) : place.path, what = i?.name || base(place.path) || driveNow()?.label || 'The drive';
   if (act === 'open') i && !i.dir ? open(i) : openOutside('files', path, what);
   if (act === 'terminal') openOutside('terminal', path, what);
+  if (act === 'more') showMenu(!menuFor, true);
+  if (act === 'chooser' || act === 'code') { showMenu(false, true); open(i, act); }
   if (act === 'stop') invoke('stop_opening', { drive: place.drive, path: pathOf(i) });
 };
+
+/* ---------- right-click menu ---------- */
+let actions = null; // what each button in the menu does, while it is showing
+const explorer = () => { const f = apps?.files, id = localStorage.getItem('files-app'); return f?.list.find(a => a.id === id)?.name || f?.standard || 'File Explorer'; };
+/** For an item, or for the open folder when there is none. */
+function showActions(i, x, y) {
+  if (i) choose([i]);
+  const path = i ? pathOf(i) : place.path, what = i?.name || base(path) || driveNow()?.label || 'The drive', busy = i && opening.has(keyOf(place.drive, path));
+  const stop = ['stop', 'Stop downloading', '', () => invoke('stop_opening', { drive: place.drive, path })];
+  const files = text => ['folder-open', `${text} in ${esc(explorer())}`, '', () => openOutside('files', path, what)], terminal = ['terminal-window', 'Open in Terminal', '', () => openOutside('terminal', path, what)];
+  const code = hasCode && !busy && ['code', 'Open with VS Code', '', () => open(i || { name: '', dir: true }, 'code', what)];
+  const groups = !i ? [[files('Open'), terminal, code], [['arrow-clockwise', 'Refresh', 'F5', refresh]]]
+    : i.dir ? [[['folder', 'Open in SKDrive', 'Enter', () => open(i)], files('Open'), terminal, code]]
+      : [busy ? [stop] : [['arrow-square-out', 'Open', 'Enter', () => open(i)], ['app-window', 'Open with…', '', () => open(i, 'chooser')], code], [files('Show Folder'), terminal]];
+  actions = groups.flat().filter(Boolean);
+  const m = $('menu');
+  m.innerHTML = groups.map(g => g.filter(Boolean).map(a => `<button role="menuitem" tabindex="-1" class="menu-item" data-n="${actions.indexOf(a)}">${icon(a[0], 'text-lg text-mute')}<span class="flex-1 truncate">${a[1]}</span>${a[2] && `<kbd class="font-sans text-xs text-mute">${a[2]}</kbd>`}</button>`).join('')).join('<div role="separator" class="mx-2 my-1 h-px bg-line"></div>');
+  m.setAttribute('aria-label', `Actions for ${what}`);
+  m.classList.remove('hidden');
+  m.style.left = `${Math.max(8, Math.min(x, innerWidth - m.offsetWidth - 8))}px`; m.style.top = `${Math.max(8, Math.min(y, innerHeight - m.offsetHeight - 8))}px`;
+  m.querySelector('button').focus({ focusVisible: false });
+}
+function hideActions(refocus) {
+  if (!actions) return;
+  actions = null; $('menu').classList.add('hidden'); $('menu').innerHTML = '';
+  if (refocus) $('list')?.focus({ focusVisible: false });
+}
+$('menu').onclick = e => { const b = e.target.closest('button'), run = b && actions?.[b.dataset.n]?.[3]; if (run) { hideActions(true); run(); } };
+$('menu').onkeydown = e => {
+  const all = [...$('menu').querySelectorAll('button')], at = all.indexOf(document.activeElement);
+  const to = { ArrowDown: (at + 1) % all.length, ArrowUp: (at - 1 + all.length) % all.length, Home: 0, End: all.length - 1 }[e.key];
+  e.stopPropagation();
+  if (to !== undefined) all[to].focus();
+  else if (e.key === 'Escape' || e.key === 'Tab') hideActions(true);
+  else return;
+  e.preventDefault();
+};
+$('main').oncontextmenu = e => {
+  // The Menu key is handled with the list's other keys. It would arrive here too, as button 0.
+  if (e.button !== 2 || place.view !== 'files' || folder.is !== 'ready' || e.target.closest('[data-sort]')) return;
+  showActions(hit(e) || null, e.clientX, e.clientY);
+};
+// Not pointerdown: that is only sent for the first of several buttons held down.
+addEventListener('mousedown', e => { if (e.button > 2 || !$('menu').contains(e.target)) hideActions(); }, true);
+addEventListener('resize', () => hideActions()); addEventListener('blur', () => hideActions());
 
 /* ---------- transfers ---------- */
 function drawTransfers() {
@@ -402,6 +472,17 @@ function drawSettings() {
   $('main').querySelectorAll('[data-app]').forEach(s => s.onchange = () => localStorage.setItem(`${s.dataset.app}-app`, s.value));
 }
 
+$('panel').onkeydown = e => {
+  const menu = $('panel').querySelector('[role=menu]');
+  if (!menu) { if (e.key === 'ArrowDown' && e.target.dataset.act === 'more') { e.preventDefault(); showMenu(true, true); } return; }
+  const all = [...menu.children], at = all.indexOf(document.activeElement);
+  if (e.key === 'Tab') return showMenu(false, true);
+  const to = { ArrowDown: at + 1, ArrowUp: at < 0 ? -1 : at - 1, Home: 0, End: -1 }[e.key];
+  if (e.key === 'Escape') showMenu(false, true); else if (to !== undefined) all.at(to % all.length).focus(); else return;
+  e.preventDefault();
+};
+addEventListener('mousedown', e => { if (menuFor && !e.target.closest('[data-menu]')) showMenu(false); });
+
 function toast(text) {
   const e = document.createElement('div');
   e.className = 'pointer-events-auto max-w-full rounded-lg border border-line bg-raised px-4 py-2.5 break-words shadow-lg shadow-black/25';
@@ -452,6 +533,7 @@ await listen('link', ({ payload: p }) => {
 });
 draw();
 invoke('follow_uploads');
+findApps();
 await findDrives();
 setInterval(findDrives, 5000);
 setInterval(refresh, 10000);

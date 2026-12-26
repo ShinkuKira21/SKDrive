@@ -31,6 +31,10 @@ pub enum Trouble {
     Stopped,
     NoRoom { needed: u64, free: u64 },
     NoApp,
+    /// This desktop has no app chooser, or it couldn't be shown.
+    NoChooser,
+    /// VS Code couldn't be started.
+    NoCode,
     Other(String),
 }
 
@@ -178,14 +182,30 @@ fn read_all(mut from: impl Read + Send + 'static, size: u64, stop: &AtomicBool, 
 /// Hands the file to its default app. The app gets no share of SKDrive's terminal, so its messages
 /// don't appear there and Ctrl+C there doesn't close it.
 pub fn open_in_app(file: &Path) -> Result<(), Trouble> {
-    let status = Command::new("xdg-open")
+    if hand_to("xdg-open", file)? { Ok(()) } else { Err(Trouble::NoApp) }
+}
+
+const CODE: &str = "code";
+
+/// Whether VS Code is installed.
+pub fn has_code() -> bool {
+    std::env::var_os("PATH").is_some_and(|all| std::env::split_paths(&all).any(|p| p.join(CODE).is_file()))
+}
+
+/// Opens a file or a folder in VS Code.
+pub fn open_in_code(at: &Path) -> Result<(), Trouble> {
+    if matches!(hand_to(CODE, at), Ok(true)) { Ok(()) } else { Err(Trouble::NoCode) }
+}
+
+fn hand_to(program: &str, file: &Path) -> io::Result<bool> {
+    let status = Command::new(program)
         .arg(file)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .process_group(0)
         .status()?;
-    if status.success() { Ok(()) } else { Err(Trouble::NoApp) }
+    Ok(status.success())
 }
 
 #[cfg(test)]
