@@ -19,7 +19,7 @@ use skdrive_engine::{
     policy::Policy,
 };
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     path::{Path, PathBuf},
     process::Command,
     sync::{
@@ -32,6 +32,8 @@ use std::{
 use tauri::{async_runtime::spawn_blocking, AppHandle, Emitter, Manager, State, Window, WindowEvent};
 
 const LISTING: Duration = Duration::from_secs(30);
+/// How long Google may take to say what a folder holds.
+const ASKING: Duration = Duration::from_secs(20);
 /// How long closing waits for a dead drive.
 const CLOSING: Duration = Duration::from_secs(10);
 const RECONNECT: Duration = Duration::from_secs(2);
@@ -116,6 +118,15 @@ struct Listing {
     kept_only: bool,
 }
 
+/// What Google has in a folder that the mounted one doesn't show yet.
+#[derive(Serialize)]
+#[serde(rename_all = "snake_case", tag = "is", content = "missing")]
+enum OnGoogle {
+    Compared(Vec<google::Named>),
+    /// The mount hides files in a way that can't be followed, so a difference would mean nothing.
+    Unsure,
+}
+
 /// What the window is told about the link.
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "snake_case", tag = "is")]
@@ -175,6 +186,27 @@ async fn list(app: AppHandle, drive: String, path: String) -> Result<Listing, Tr
             }
             (Err(trouble), _) => Err(trouble),
         }
+    })
+    .await
+}
+
+/// Asks Google itself, because the mounted folder can show a list that is minutes old. It changes nothing.
+#[tauri::command]
+async fn on_google(app: AppHandle, drive: String, path: String) -> Result<OnGoogle, Trouble> {
+    away(move || {
+        let state = app.state::<App>();
+        let mount = state.mount(&drive)?;
+        let folder = files::within(&mount.path, &path)?;
+        let here = || {
+            let (folder, root) = (folder.clone(), mount.path.clone());
+            files::in_time(&state.waiting_on(&drive), LISTING, move || files::list(&folder, || is_connected(&root)))
+        };
+        // Listed on both sides, so a file that comes or goes while Google answers isn't called missing.
+        let mut shown = here()?;
+        let Some(there) = google::names_in(&mount, &path, ASKING)? else { return Ok(OnGoogle::Unsure) };
+        shown.extend(here()?);
+        let shown: HashSet<_> = shown.into_iter().map(|i| i.name).collect();
+        Ok(OnGoogle::Compared(there.into_iter().filter(|n| !shown.contains(&n.name)).collect()))
     })
     .await
 }
@@ -524,7 +556,7 @@ fn main() {
     let Some(_only) = instance::claim() else { return };
     tauri::Builder::default()
         .manage(App::default())
-        .invoke_handler(tauri::generate_handler![drives, list, open_file, stop_opening, download, rename_item, delete_item, installed_apps, open_outside, follow_uploads, background, set_background, start_background, choose, choose_for_new_files, measure, open_kept_folder])
+        .invoke_handler(tauri::generate_handler![drives, list, on_google, open_file, stop_opening, download, rename_item, delete_item, installed_apps, open_outside, follow_uploads, background, set_background, start_background, choose, choose_for_new_files, measure, open_kept_folder])
         .setup(|app| {
             instance::ready(app.handle().clone());
             Ok(())

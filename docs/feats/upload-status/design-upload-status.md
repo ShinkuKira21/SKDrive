@@ -1,6 +1,6 @@
 # Upload status
 
-**Status:** Proposed. Reading a file's state comes from checked records. Live progress
+**Status:** Built. Reading a file's state comes from checked records. Live progress
 has been checked with one real upload.
 
 ## What it shows

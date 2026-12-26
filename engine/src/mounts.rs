@@ -21,9 +21,28 @@ pub struct Mount {
     /// Only when the service names one.
     pub config: Option<PathBuf>,
     pub cache: PathBuf,
+    /// The service's `--exclude` rules. `None` when it hides files in a way SKDrive doesn't follow.
+    pub hides: Option<Vec<String>>,
 }
 
+/// Options that change which files a mount shows, besides `--exclude`.
+const FILTERS: [&str; 11] = [
+    "--include", "--filter", "--exclude-from", "--exclude-if-present", "--files-from", "--min-", "--max-size", "--max-age",
+    "--max-depth", "--ignore-case", "--metadata-",
+];
+
 impl Mount {
+    /// The `--exclude` rules as they apply to `folder` when only that folder is listed. rclone reads a rule from
+    /// the top of what it lists, so one for the whole drive has to be rewritten. `None` when that isn't certain.
+    pub fn hides_in(&self, folder: &str) -> Option<Vec<String>> {
+        let rules = self.hides.as_ref()?;
+        if folder.is_empty() {
+            return Some(rules.clone());
+        }
+        let here: Option<Vec<_>> = rules.iter().map(|r| rule_in(r, folder)).collect();
+        Some(here?.into_iter().flatten().collect())
+    }
+
     /// rclone keeps `<cache>/vfsMeta/<remote>/…` for records and `<cache>/vfs/<remote>/…` for contents.
     pub fn buffered(&self, path: &str) -> PathBuf {
         let inside = self.meta_root.strip_prefix(self.cache.join("vfsMeta")).expect("records are always in the cache folder");
@@ -63,6 +82,36 @@ impl Folders {
     }
 }
 
+/// `Some(None)` when the rule has no effect in `folder`, and `None` when that can't be told.
+fn rule_in(rule: &str, folder: &str) -> Option<Option<String>> {
+    let Some(anchored) = rule.strip_prefix('/') else {
+        // It applies at any depth. With a slash inside, it could begin above the folder.
+        let name = rule.strip_suffix("/**").or_else(|| rule.strip_suffix('/')).unwrap_or(rule);
+        return (!name.contains('/') && name != "**").then(|| Some(rule.into()));
+    };
+    let mut rest = anchored;
+    for part in folder.split('/') {
+        let (first, more) = rest.split_once('/').map_or((rest, None), |(f, m)| (f, Some(m)));
+        if first.contains(['*', '?', '[', '{', '\\']) {
+            return None;
+        }
+        if first != part {
+            return Some(None);
+        }
+        rest = more?;
+    }
+    // The folder itself would be hidden, yet it is open.
+    (!matches!(rest, "" | "**")).then(|| Some(format!("/{rest}")))
+}
+
+/// Whether the text of a service gives rclone settings through its environment, which aren't followed.
+/// The remote control's own don't change what is shown.
+fn has_hidden_settings(unit: &str) -> bool {
+    logical_lines(unit).iter().any(|l| {
+        setting(l, "EnvironmentFile").is_some() || setting(l, "Environment").is_some_and(|v| v.replace("RCLONE_RC", "").contains("RCLONE_"))
+    })
+}
+
 /// `unit_dir` is normally `~/.config/systemd/user`.
 pub fn discover(unit_dir: &Path, folders: &Folders) -> io::Result<Found> {
     let mut found = Found::default();
@@ -77,7 +126,8 @@ pub fn discover(unit_dir: &Path, folders: &Folders) -> io::Result<Found> {
         let Some(id) = service.strip_prefix("gdrive-").and_then(|s| s.strip_suffix(".service")) else { continue };
         let mount = has_override(unit_dir, &service)
             .and_then(|()| fs::read_to_string(e.path()).map_err(|e| e.to_string()))
-            .and_then(|unit| parse_unit(id, &unit, folders));
+            .and_then(|unit| parse_unit(id, &unit, folders))
+            .map(|m| if drop_ins(unit_dir, &service).iter().any(|t| has_hidden_settings(t)) { Mount { hides: None, ..m } } else { m });
         match mount {
             Ok(m) => found.mounts.push(m),
             Err(reason) => found.problems.push(Problem { service, reason }),
@@ -98,6 +148,11 @@ fn has_override(unit_dir: &Path, service: &str) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+fn drop_ins(unit_dir: &Path, service: &str) -> Vec<String> {
+    let files = fs::read_dir(unit_dir.join(format!("{service}.d"))).into_iter().flatten().flatten();
+    files.filter(|f| f.path().extension().is_some_and(|x| x == "conf")).filter_map(|f| fs::read_to_string(f.path()).ok()).collect()
 }
 
 pub fn parse_unit(id: &str, unit: &str, folders: &Folders) -> Result<Mount, String> {
@@ -137,7 +192,9 @@ pub fn parse_unit(id: &str, unit: &str, folders: &Folders) -> Result<Mount, Stri
     if config.is_some_and(|c| !c.starts_with('/')) {
         return Err("--config isn't a full path".into());
     }
+    let hidden = has_hidden_settings(unit) || args.iter().any(|a| a.starts_with("--drive-") || FILTERS.iter().any(|f| a.starts_with(f)));
     Ok(Mount {
+        hides: (!hidden).then(|| values(&args, "--exclude")),
         id: id.into(),
         remote: remote.clone(),
         rclone: PathBuf::from(&args[0]),
@@ -223,6 +280,15 @@ fn value<'a>(args: &'a [String], name: &str) -> Option<&'a str> {
     })
 }
 
+/// Every value of an option that can be given more than once.
+fn values(args: &[String], name: &str) -> Vec<String> {
+    let one = |(i, a): (usize, &String)| match a.strip_prefix(name)? {
+        "" => args.get(i + 1).cloned(),
+        rest => rest.strip_prefix('=').map(Into::into),
+    };
+    args.iter().enumerate().filter_map(one).collect()
+}
+
 /// Is this folder really connected, according to the kernel?
 pub fn is_connected(path: &Path) -> bool {
     fs::read_to_string("/proc/self/mounts").is_ok_and(|m| connected_in(&m, path))
@@ -260,6 +326,30 @@ mod tests {
         assert_eq!(m.buffered("a/b.txt"), Path::new("/c/work/vfs/gdrive/Work/a/b.txt"));
         assert_eq!(m.socket.unwrap(), Path::new("/run/user/1/gdrive-x/rclone.sock"));
         assert_eq!(parse("rclone mount g: /vfsMeta --cache-dir /vfsMeta").unwrap().buffered("f"), Path::new("/vfsMeta/vfs/g/f"));
+    }
+
+    #[test]
+    fn hidden_files_are_followed_or_nothing_is_said() {
+        let with = |more: &str| parse(&format!("rclone mount g: /d --cache-dir /c {more}")).unwrap();
+        let rules = |more: &str, folder: &str| with(more).hides_in(folder).map(|r| r.join(" "));
+        let some = |s: &str| Some(s.to_string());
+        assert_eq!(rules("--umask 077 --vfs-cache-max-size 20G --rc", ""), some(""));
+        assert_eq!(rules("--exclude /Apex/** --exclude=*.tmp", ""), some("/Apex/** *.tmp"));
+        assert_eq!(rules("--exclude /Apex/** --exclude=*.tmp", "Work/a"), some("*.tmp"));
+        assert_eq!(rules("--exclude /Work/a/old/**", "Work"), some("/a/old/**"));
+        assert_eq!(rules("--exclude /Work/a/old/**", "Work/a"), some("/old/**"));
+        assert_eq!(rules("--exclude node_modules/** --exclude .git/", "Work"), some("node_modules/** .git/"));
+        assert_eq!(rules("--exclude /top.txt", "Work"), some(""));
+        for unsure in ["/*/old", "a/b", "/Work/**", "/Work/", "**", "/W?rk/x", "/Work"] {
+            assert_eq!(rules(&format!("--exclude {unsure}"), "Work"), None, "{unsure}");
+        }
+        for other in ["--include *.txt", "--filter=- x", "--exclude-from /x", "--max-size 1G", "--drive-skip-gdocs", "--ignore-case"] {
+            assert_eq!(rules(other, ""), None, "{other}");
+        }
+        let unit = |line: &str| parse_unit("x", &format!("[Service]\n{line}\nExecStart=rclone mount g: /d --cache-dir /c\n"), &folders()).unwrap().hides;
+        assert_eq!(unit("Environment=RCLONE_RC=true RCLONE_RC_ADDR=unix:///s"), Some(vec![]));
+        assert_eq!(unit("Environment=RCLONE_EXCLUDE=x"), None);
+        assert_eq!(unit("EnvironmentFile=/x"), None);
     }
 
     #[test]
@@ -310,7 +400,10 @@ mod tests {
         fs::write(d.path().join("gdrive-odd.service"), "[Service]\nExecStart=sleep 5\n").unwrap();
         fs::create_dir(d.path().join("gdrive-changed.service.d")).unwrap();
         fs::write(d.path().join("gdrive-changed.service.d/x.conf"), "[Service]\nExecStart=\nExecStart=true\n").unwrap();
+        fs::create_dir(d.path().join("gdrive-b.service.d")).unwrap();
+        fs::write(d.path().join("gdrive-b.service.d/x.conf"), "[Service]\nEnvironment=RCLONE_MAX_SIZE=1G\n").unwrap();
         let f = discover(d.path(), &folders()).unwrap();
+        assert_eq!(f.mounts.iter().map(|m| m.hides.is_some()).collect::<Vec<_>>(), [true, false]);
         assert_eq!(f.mounts.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ["a", "b"]);
         assert_eq!(f.problems.iter().map(|p| p.service.as_str()).collect::<Vec<_>>(), ["gdrive-changed.service", "gdrive-odd.service"]);
         assert!(discover(&d.path().join("none"), &folders()).unwrap().mounts.is_empty());
