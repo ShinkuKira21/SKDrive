@@ -15,6 +15,20 @@ pub struct Mount {
     pub meta_root: PathBuf,
     /// Where rclone answers questions about progress, if that is turned on for this mount.
     pub socket: Option<PathBuf>,
+    /// What rclone calls the folder this mount shows, such as `gdrive:Work`.
+    pub remote: String,
+    pub rclone: PathBuf,
+    /// Only when the service names one.
+    pub config: Option<PathBuf>,
+    pub cache: PathBuf,
+}
+
+impl Mount {
+    /// rclone keeps `<cache>/vfsMeta/<remote>/…` for records and `<cache>/vfs/<remote>/…` for contents.
+    pub fn buffered(&self, path: &str) -> PathBuf {
+        let inside = self.meta_root.strip_prefix(self.cache.join("vfsMeta")).expect("records are always in the cache folder");
+        self.cache.join("vfs").join(inside).join(path)
+    }
 }
 
 /// A service that looks like a Google mount but can't be understood. Tell the user about it.
@@ -40,6 +54,12 @@ impl Folders {
     pub fn from_env() -> Self {
         let get = |k| env::var(k).unwrap_or_default();
         Self { home: get("HOME"), runtime: get("XDG_RUNTIME_DIR") }
+    }
+
+    /// Where SKDrive remembers things.
+    pub fn state(&self) -> PathBuf {
+        let base = env::var_os("XDG_STATE_HOME").map(PathBuf::from).filter(|p| p.is_absolute());
+        base.unwrap_or_else(|| Path::new(&self.home).join(".local/state")).join("skdrive")
     }
 }
 
@@ -113,8 +133,16 @@ pub fn parse_unit(id: &str, unit: &str, folders: &Folders) -> Result<Mount, Stri
         return Err("--cache-dir isn't a full path".into());
     }
     let path = PathBuf::from(path);
+    let config = value(&args, "--config");
+    if config.is_some_and(|c| !c.starts_with('/')) {
+        return Err("--config isn't a full path".into());
+    }
     Ok(Mount {
         id: id.into(),
+        remote: remote.clone(),
+        rclone: PathBuf::from(&args[0]),
+        config: config.map(PathBuf::from),
+        cache: cache.into(),
         label: path.file_name().map_or_else(|| id.into(), |n| n.to_string_lossy().into_owned()),
         meta_root: Path::new(cache).join("vfsMeta").join(name).join(sub.trim_matches('/')),
         path,
@@ -228,7 +256,10 @@ mod tests {
         assert_eq!((m.id.as_str(), m.label.as_str()), ("x", "Work"));
         assert_eq!(m.path, Path::new("/mnt/cloud/Work"));
         assert_eq!(m.meta_root, Path::new("/c/work/vfsMeta/gdrive/Work"));
+        assert_eq!((m.remote.as_str(), &m.config), ("gdrive:Work", &None));
+        assert_eq!(m.buffered("a/b.txt"), Path::new("/c/work/vfs/gdrive/Work/a/b.txt"));
         assert_eq!(m.socket.unwrap(), Path::new("/run/user/1/gdrive-x/rclone.sock"));
+        assert_eq!(parse("rclone mount g: /vfsMeta --cache-dir /vfsMeta").unwrap().buffered("f"), Path::new("/vfsMeta/vfs/g/f"));
     }
 
     #[test]

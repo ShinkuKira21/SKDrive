@@ -25,6 +25,8 @@ has no upload record.
 | Progress | While something is uploading | Percentage, speed, time left and failed tries, for each file that has them |
 | Finished | On connecting, and when one finishes | The last 200 files, and whether each is on Google or not confirmed |
 | Checked | After every scan, about every 3 seconds | Which drives were read, and which couldn't be |
+| Kept | When one changes | One drive's storage choices, and what is happening to its kept copies. See [Keep choices](../keep-choices/design-keep-choices.md) |
+| Place | When it changes | The kept folder, and the policy for new files |
 
 A drive's files are always sent whole, never as a list of changes, so the window can't drift out of
 step. A list of 5,000 files is about 500 KB, and is sent only when something in it changed.

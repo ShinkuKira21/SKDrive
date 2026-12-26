@@ -112,3 +112,19 @@ test('sizes and times read plainly', () => {
   assert.deepEqual([0, 1500, 2.5e6, 48e6, 5.2e9].map(size), ['0 B', '2 KB', '2.5 MB', '48 MB', '5.2 GB']);
   assert.deepEqual([2, 45, 600, 7300].map(time), ['a few seconds', 'about 45 seconds', 'about 10 minutes', 'about 2 hours']);
 });
+
+test('a storage choice covers what is inside it, and says how far it has got', () => {
+  const p = new Picture(), at = (path, dir = false) => { const { policy, is } = p.storage('d', path, dir); return `${policy} ${is}`; };
+  assert.deepEqual(p.storage('d', 'a'), { policy: null });
+  p.apply({ type: 'files', drive: 'd', files: { 'k/new': { state: 'waiting' }, 'c/up': { state: 'waiting' } } }, 1);
+  p.apply({ type: 'place', place: { new_files: 'keep', available: true } }, 1);
+  assert.equal(at('a'), 'auto done');
+  p.apply({ type: 'kept', drive: 'd', kept: { choices: { k: 'keep', 'k/c': 'cloud', c: 'cloud', t: 'thirty' }, files: { 'k/a': { is: 'kept' }, 'k/b': { is: 'no_room', needed: 9, free: 1 }, 'k/c/x': { is: 'later' }, 't/old': { is: 'cleared' }, 'k/s': { is: 'downloading' } } } }, 1);
+  assert.deepEqual(['k/a', 'k/b', 'k/s', 'k/other', 'k/new', 'k/c/x', 'k/c/y', 'c/up', 't/old', 'kk'].map(f => at(f)),
+    ['keep done', 'keep no_room', 'keep downloading', 'keep soon', 'keep after_upload', 'cloud clearing', 'cloud done', 'cloud after_upload', 'thirty cleared', 'auto done']);
+  assert.deepEqual([at('k', true), at('t', true), p.storage('d', 'k/a').from, p.storage('d', 'k', true).from], ['keep no_room', 'thirty done', 'k', undefined]);
+  p.apply({ type: 'place', place: { new_files: 'keep', available: false } }, 1);
+  assert.equal(at('k/a'), 'keep unavailable');
+  p.lost('lost');
+  assert.deepEqual(p.storage('d', 'k/a'), { policy: null });
+});

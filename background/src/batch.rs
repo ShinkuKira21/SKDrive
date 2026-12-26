@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 use skdrive_engine::{
     buffer::{Scan, State},
+    policy::is_temporary,
     tracker::{Finished, Outcome},
 };
 use std::{
@@ -56,15 +57,6 @@ pub struct Counts {
 pub struct Text {
     pub title: String,
     pub body: String,
-}
-
-/// Lock and temporary files that apps make. Nobody is waiting to hear about them.
-fn is_temporary(path: &str) -> bool {
-    let name = path.rsplit('/').next().unwrap_or(path);
-    (name.starts_with(".~lock.") && name.ends_with('#'))
-        || name.starts_with("~$")
-        || name.starts_with(".goutputstream-")
-        || (name.starts_with('.') && name.ends_with(".swp"))
 }
 
 impl Batch {

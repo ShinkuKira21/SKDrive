@@ -3,7 +3,7 @@
 **Status:** Approved by the maintainer on 25 December 2026, with its prototype. It comes from
 their mockups of the same day. The prototype uses sample data, and the window itself has
 been tried only in a sandbox with local folders. Layout, browsing, the upload column, the details
-panel and Transfers are built. The storage column, the right-click menu and the file actions are not.
+panel, Transfers, the right-click menu, the file actions and the storage choices are built.
 
 A clickable [prototype](prototype/index.html) shows it with sample data. It needs the internet to
 load Tailwind CSS and its icons. It changes no real files, and where it differs from this document, this
@@ -31,12 +31,37 @@ and what the upload states mean belongs to [Upload status](../upload-status/desi
 | Part | Behaviour |
 | --- | --- |
 | Drives | One row per mounted drive, found by the engine, never a fixed list. Choosing one opens its top folder. A drive that doesn't answer says Disconnected. A working one says nothing. |
-| Transfers | A box that is always visible, with how many files are not on Google yet and their progress. It opens the full list: uploading, waiting and finished. |
-| Settings | Opens settings: the theme, and [which apps the two Open buttons use](#opening-outside-skdrive). |
+| Transfers | The status button, always visible. See [below](#status-button). |
+| Settings | Opens settings: the theme, [which apps the two Open buttons use](#opening-outside-skdrive), and [running in the background](#running-in-the-background). |
 | Back, forward, up | Back and forward follow the history. Up opens the parent folder. |
 | Path | Each part opens that folder. |
 | Search | Filters the open folder by name. It does not search inside other folders. |
 | Details | Everything about the selection, or about the open folder when nothing is selected. It can be hidden. |
+
+### Status button
+
+Asked for by the maintainer on 26 December 2026. It uses the phoenix from the
+[top bar icon](../upload-status/design-notifications.md#the-top-bar-icon), and it works in two ways the
+maintainer asked for:
+
+- **Pointing at it** extends the slim box upwards. The phoenix shrinks into its heading, and below it are the lists:
+  **Current**, with every file that is downloading, uploading or waiting and its progress bar, and **Completed**,
+  with the files now on Google. It closes when the pointer leaves, or on Esc.
+- **Clicking it**, or the **Maximise** button in the list, opens the Transfers view: the same files across the whole
+  window, with their folders and sizes. Back returns to the files. The keyboard opens this view too.
+
+Files SKDrive couldn't confirm are listed apart, never as completed. A download can be stopped in both places, and
+clicking a file shows it in its folder. A narrow window has no room in the sidebar, so there the list opens beside it.
+
+| Looks | Says | When |
+| --- | --- | --- |
+| Gold phoenix, clear background | Idle | Nothing is downloading, and no upload is waiting |
+| Navy phoenix, gold background | Uploading…, Downloading… or Waiting to upload… | Anything is moving or waiting, with counts and the upload progress |
+| Grey phoenix, clear background | Why uploads can't be checked | The background program or every drive can't be read. It never says Idle then |
+
+The phoenix is large, with the words under it. It gets smaller in a short window, and stands alone with a
+count in a narrow one. The gold is darker in the light theme, so it can be seen. Downloads are those of this window: opening a
+file that isn't on this PC, and Download. The top bar icon shows uploads only.
 
 The window has a dark and a light theme, and follows the system setting. In a narrow window
 the sidebar shrinks to icons, and the details panel starts closed and opens over the list.
@@ -84,7 +109,7 @@ SKDrive exists: without it, a file still waiting on this PC looks the same as on
   Unknown if anything inside is, and Nothing waiting otherwise.
 - Only files that still need care stand out in colour. On Google and Nothing waiting
   are quiet.
-- The storage column never stands in for the upload state. "Always on system" says where a file
+- The storage column never stands in for the upload state. "Always on PC" says where a file
   is kept, not that Google has it.
 
 ## Details panel
@@ -121,16 +146,32 @@ chosen to begin with, and names the app when it can. If a chosen app is removed,
 - The window can only name an app from the installed list. It can never pass on a command to run.
 - When the drive is disconnected, nothing opens and a message says why.
 
-## Right-click menu
+## Running in the background
 
-Built so far, on 26 December 2026: every way to open. Download, Policy, Rename and Delete join the menu when they
-are built.
+Asked for by the maintainer on 26 December 2026. Settings has one switch, **Start at sign-in and run in the
+background**. It is on after installing.
+
+| Switch | What happens |
+| --- | --- |
+| Off | The [background program](../upload-status/design-notifications.md) stops now, and doesn't start at sign-in |
+| On | It starts now, and at every sign-in |
+
+- Off means no notifications, no top bar icon, and Unknown for every upload state. The window stays open.
+- It never touches rclone. The drives have services of their own, so they still start and upload. The switch says so.
+- The switch shows what the system says, not what was last chosen here. If the program was closed from its top bar menu,
+  the switch stays on and says that it starts at the next sign-in.
+- If the background program isn't installed, the switch can't be used and says why.
+
+## Right-click menu
 
 | Right-click on | Menu |
 | --- | --- |
 | A folder | Open in SKDrive (Enter), Open in the file explorer, Open in Terminal, Open with VS Code |
 | A file | Open (Enter), Open with…, Open with VS Code, then the folder it is in: Show Folder in the file explorer, Open in Terminal |
+| Several selected items | Policy, Download to Desktop, Download to…, Delete |
 | Empty space | The open folder: Open in the file explorer, Open in Terminal, Open with VS Code, Refresh (F5) |
+
+The menus for a file and for a folder end with Policy, Download to Desktop, Download to…, Rename and Delete.
 
 The file explorer is named, such as Open in Files. While a file is downloading to be opened, its menu offers only
 Stop downloading and the choices for its folder. Showing a file's folder does not select the file there yet.
@@ -140,12 +181,12 @@ button at the end of each row opens the same menu.
 
 | Action | Behaviour |
 | --- | --- |
-| Download to Desktop | Copies the file or folder to the desktop. The arrow offers "Choose folder". Free space is checked first. |
+| Download to Desktop (Ctrl+D) | Copies the files and folders to the desktop. Download to… asks for a folder first. See [Download](#download). |
 | Open with… | Shows the system's app chooser for one file. A file that is not on this PC downloads first. |
 | Open with VS Code | Opens the file or folder. Shown only when VS Code is installed. A file that is not on this PC downloads first, and saving it starts an upload. |
 | Open with Files | Opens a folder in the file explorer chosen in Settings, or opens the folder a file is in with that file selected. The menu shows the file explorer's name, such as Files on GNOME, or "File Explorer" when the name can't be read. Not available while the drive is disconnected. |
-| Policy | The choices below, with a tick on the current one. |
-| Rename (F2) | Edits the name in the list. Refuses a name already used in that folder. |
+| Policy | Opens the choices below inside the menu, with a tick on the current one. |
+| Rename (F2) | Edits the name in the list. Enter saves and Esc cancels. Refuses a name already used in that folder. |
 | Delete (Del) | Always asks first. |
 
 Changes made in the file explorer skip SKDrive's own questions, such as the one before Delete.
@@ -156,6 +197,32 @@ Opening a folder in GNOME Files downloads its pictures to make thumbnails, even 
 local files only. Checked on 26 December 2026 with GNOME Files and four small pictures on a test rclone mount.
 SKDrive's own list never downloads files.
 
+### Download
+
+- Free space is checked for the whole download before it starts, both where it is going and in the buffer.
+- Nothing is ever overwritten. If the name is taken, the copy gets a number, such as Report (1).pdf.
+- Each file or folder appears under its own name only once all of it is there. Stopping or failing
+  leaves nothing behind for that item. A forced shutdown can leave a hidden `.skdrive-….part` behind.
+- Closing the window stops a download and clears away its unfinished copy. Exit in the top bar icon's menu
+  leaves the window open while a download or rename is running.
+- It can't go into a cloud drive, because that would be an upload.
+- Google Docs, Sheets and Slides can come out of the drive empty. They are left out, and the message says so.
+
+### Rename and Delete
+
+- Both can be used while a file is waiting to upload. On a test rclone mount, a renamed file or folder
+  uploaded under its new name, and a deleted file was never uploaded.
+- rclone can't refuse to overwrite by itself, so SKDrive looks for the new name just before renaming.
+- SKDrive says something is renamed or deleted only after looking again to see that it is.
+- A folder's files are deleted one at a time, so each one goes into Google's Trash by itself.
+- **Folder shortcuts are never deleted here.** Google Drive lets a folder be only a shortcut to one kept somewhere else.
+  The mount shows it as an ordinary folder, and rclone's manual warns that deleting it through a mount deletes the real
+  files. So SKDrive asks Google first. If the folder is a shortcut, or holds one at any depth, or Google
+  can't be asked, nothing is deleted and the message says why. A shortcut to a file is safe: only the shortcut goes.
+- If deleting a folder stops part-way, the message says it was only partly deleted.
+- SKDrive can't tell whether a folder is shared: the mount doesn't say, and it doesn't read
+  rclone's configuration. So the Delete question always says that other people may lose it too.
+
 The Delete question names the item, says that it is removed from the cloud and not only from
 this PC, and warns when the item has not finished uploading. If other people can see the folder, it
 says they lose the file too. When SKDrive can't tell whether a folder is shared, it says so.
@@ -164,9 +231,9 @@ says they lose the file too. When SKDrive can't tell whether a folder is shared,
 
 | In the menu | In the list | Meaning |
 | --- | --- | --- |
-| Keep on System Always | Always on system | Stays on this PC and opens without the internet |
-| Keep for 30 days on system | Keep for 30 days | Stays on this PC until it has not been opened for 30 days, then becomes Cloud only |
-| Cloud Only | Cloud only | Not kept on this PC, and downloads when opened |
+| Always on PC | Always on PC | Stays on this PC and opens without the internet |
+| Keep on PC for 30 days | Keep for 30 days | Stays on this PC until it has not been opened for 30 days, then becomes Cloud only |
+| Cloud only | Cloud only | Not kept on this PC, and downloads when opened |
 | Automatic | Automatic | SKDrive decides. This is how everything starts, until someone chooses |
 
 The mockups leave Automatic out. The maintainer decided on 25 December 2026 to keep it

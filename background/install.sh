@@ -4,11 +4,12 @@
 set -eu
 unit=skdrive-background.service
 bin="$HOME/.local/bin/skdrive-background"
+menu="$HOME/.local/bin/skdrive-menu"
 units="$HOME/.config/systemd/user"
 
 if [ "${1:-}" = --remove ]; then
     systemctl --user disable --now "$unit"
-    rm -f "$bin" "$units/$unit"
+    rm -f "$bin" "$menu" "$units/$unit"
     systemctl --user daemon-reload
     echo "Removed."
     exit
@@ -17,11 +18,20 @@ fi
 cd "$(dirname "$0")"
 cargo build --release --locked --target-dir ../target
 mkdir -p "$(dirname "$bin")" "$units"
+# Installed before and turned off: an update must not turn it back on.
+off=no
+if [ "$(systemctl --user is-enabled "$unit" 2>/dev/null || true)" = disabled ]; then off=yes; fi
 # Replaced in one step, so an update works while the old one is running.
 install -m 755 ../target/release/skdrive-background "$bin.new"
 mv "$bin.new" "$bin"
+install -m 755 ../target/release/skdrive-menu "$menu.new"
+mv "$menu.new" "$menu"
 install -m 644 "$unit" "$units/$unit"
 systemctl --user daemon-reload
+if [ "$off" = yes ]; then
+    echo "SKDrive is updated. It stays off, because it was turned off in Settings."
+    exit
+fi
 systemctl --user enable "$unit"
 systemctl --user restart "$unit"
 echo "SKDrive is running. It will start by itself when you sign in."

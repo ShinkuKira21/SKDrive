@@ -1,4 +1,5 @@
-//! Lists folders and gets files ready to open. It never changes, moves or deletes a file.
+//! Lists folders and gets files ready to open. It never changes, moves or deletes a file:
+//! only `change.rs` does that.
 use rustix::fs::statvfs;
 use serde::Serialize;
 use std::{
@@ -16,7 +17,7 @@ use std::{
 };
 
 /// Kept free beyond the download itself, so the buffer's drive never fills up completely.
-const SPARE: u64 = 200 << 20;
+pub const SPARE: u64 = 200 << 20;
 /// Questions a drive may leave unanswered before SKDrive stops asking it more.
 const UNANSWERED: usize = 4;
 
@@ -35,6 +36,21 @@ pub enum Trouble {
     NoChooser,
     /// VS Code couldn't be started.
     NoCode,
+    /// The new name is already used in that folder. Nothing was changed.
+    NameTaken,
+    BadName,
+    /// It is, or holds, a shortcut to a folder somewhere else. Deleting it would delete the real files.
+    Shortcut(String),
+    /// Google couldn't be asked about shortcuts, so nothing was deleted.
+    Unchecked(String),
+    /// Deleting a folder failed part-way.
+    Partly(String),
+    /// The desktop couldn't show its list of folders.
+    NoFolders,
+    /// Downloads can't go into a cloud drive.
+    InCloud,
+    /// The background program isn't running, and only it can do this.
+    NoBackground,
     Other(String),
 }
 
@@ -117,11 +133,11 @@ pub fn in_time<T: Send + 'static>(
 
 /// How much of the file rclone already holds. Its buffer files have holes where nothing has
 /// been downloaded, so the blocks in use are counted. If this is too low, the file is only read.
-fn held(buffered: &Path, size: u64) -> u64 {
+pub fn held(buffered: &Path, size: u64) -> u64 {
     fs::metadata(buffered).map_or(0, |m| (m.blocks() * 512).min(size))
 }
 
-fn free_near(path: &Path) -> io::Result<u64> {
+pub fn free_near(path: &Path) -> io::Result<u64> {
     let there = path.ancestors().find(|p| p.exists()).unwrap_or(Path::new("/"));
     let s = statvfs(there)?;
     Ok(s.f_bavail * s.f_frsize)
@@ -139,17 +155,24 @@ pub fn download(file: &Path, buffered: &Path, stop: &AtomicBool, progress: impl 
     if free < needed + SPARE {
         return Err(Trouble::NoRoom { needed, free });
     }
-    read_all(fs::File::open(file)?, size, stop, progress)
+    read_all(fs::File::open(file)?, size, stop, |_| Ok(()), progress)
 }
 
-fn read_all(mut from: impl Read + Send + 'static, size: u64, stop: &AtomicBool, mut progress: impl FnMut(u8)) -> Result<(), Trouble> {
-    let (to, parts) = mpsc::sync_channel::<io::Result<usize>>(0);
+/// `take` gets each part as it arrives.
+pub fn read_all(
+    mut from: impl Read + Send + 'static,
+    size: u64,
+    stop: &AtomicBool,
+    mut take: impl FnMut(&[u8]) -> io::Result<()>,
+    mut progress: impl FnMut(u8),
+) -> Result<(), Trouble> {
+    let (to, parts) = mpsc::sync_channel::<io::Result<Vec<u8>>>(0);
     // A read can wait on the internet for minutes, so it gets a thread, and stopping is immediate.
     thread::spawn(move || {
         let mut part = vec![0; 1 << 20];
         loop {
-            let read = from.read(&mut part);
-            let last = !matches!(read, Ok(n) if n > 0);
+            let read = from.read(&mut part).map(|n| part[..n].to_vec());
+            let last = !matches!(&read, Ok(p) if !p.is_empty());
             if to.send(read).is_err() || last {
                 return;
             }
@@ -161,8 +184,11 @@ fn read_all(mut from: impl Read + Send + 'static, size: u64, stop: &AtomicBool, 
             return Err(Trouble::Stopped);
         }
         match parts.recv_timeout(Duration::from_millis(100)) {
-            Ok(Ok(0)) => return Ok(()),
-            Ok(Ok(n)) => done += n as u64,
+            Ok(Ok(part)) if part.is_empty() => return Ok(()),
+            Ok(Ok(part)) => {
+                take(&part)?;
+                done += part.len() as u64;
+            }
             Ok(Err(e)) => return Err(e.into()),
             Err(mpsc::RecvTimeoutError::Timeout) => {}
             Err(mpsc::RecvTimeoutError::Disconnected) => return Err(Trouble::Other("the download stopped".into())),
@@ -295,7 +321,7 @@ mod tests {
     #[test]
     fn a_slow_download_reports_progress_and_never_says_100() {
         let mut seen = vec![];
-        read_all(Slow(11), 100, &AtomicBool::new(false), |p| seen.push(p)).unwrap();
+        read_all(Slow(11), 100, &AtomicBool::new(false), |_| Ok(()), |p| seen.push(p)).unwrap();
         assert!(!seen.is_empty() && seen.is_sorted() && seen.iter().all(|p| *p < 100), "{seen:?}");
     }
 }
