@@ -34,11 +34,11 @@ The first version has steps 1, 2 and 4 together. The queue follows.
 
 As of 26 December 2026, steps 1, 2 and 4 are on `master` and public. Nothing is Verified yet.
 
-Being built, each on its own lane and not on `master`:
+Being built on its own lane, and not on `master`: a small panel of uploads when the top bar icon is clicked.
 
-- [What Google has](../feats/interface/design-interface.md#what-google-has): files added on Google's website or another
-  device are named before the mounted folder shows them, and a folder is only called empty once Google agrees.
-- A small panel of uploads when the top bar icon is clicked.
+The newest part is [What Google has](../feats/interface/design-interface.md#what-google-has): files added on Google's
+website or another device are named before the mounted folder shows them, and a folder is only called empty once
+Google agrees.
 
 Still open for the first version:
 
