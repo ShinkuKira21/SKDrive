@@ -41,8 +41,17 @@ and what the upload states mean belongs to [Upload status](../upload-status/desi
 ### Status button
 
 Asked for by the maintainer on 26 December 2026. It uses the phoenix from the
-[top bar icon](../upload-status/design-notifications.md#the-top-bar-icon), and clicking it lists every file that is downloading,
-uploading, waiting or finished. A download can be stopped there.
+[top bar icon](../upload-status/design-notifications.md#the-top-bar-icon), and it works in two ways the
+maintainer asked for:
+
+- **Pointing at it** extends the slim box upwards. The phoenix shrinks into its heading, and below it are the lists:
+  **Current**, with every file that is downloading, uploading or waiting and its progress bar, and **Completed**,
+  with the files now on Google. It closes when the pointer leaves, or on Esc.
+- **Clicking it**, or the **Maximise** button in the list, opens the Transfers view: the same files across the whole
+  window, with their folders and sizes. Back returns to the files. The keyboard opens this view too.
+
+Files SKDrive couldn't confirm are listed apart, never as completed. A download can be stopped in both places, and
+clicking a file shows it in its folder. A narrow window has no room in the sidebar, so there the list opens beside it.
 
 | Looks | Says | When |
 | --- | --- | --- |

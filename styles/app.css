@@ -25,7 +25,16 @@
   .btn { @apply flex items-center justify-center gap-2 rounded-lg border border-line bg-raised px-3 py-2 font-medium whitespace-nowrap hover:bg-hover active:translate-y-px disabled:pointer-events-none disabled:opacity-50; }
   .menu-item { @apply flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left hover:bg-hover; }
   .btn-bad { @apply border-transparent bg-[#b9252f] text-white hover:bg-[#9c1d26]; }
-  .status { @apply mb-2 block w-full rounded-lg border border-line p-4 hover:bg-hover max-[760px]:p-1; }
-  .status[data-busy=true] { @apply border-transparent bg-linear-to-b from-[#ffe777] to-[#ffb02e] text-[#141c3c] hover:brightness-105; }
+  .status { @apply mb-2 overflow-hidden rounded-lg border border-line; }
+  #tray { @apply block w-full p-4 hover:bg-hover max-[760px]:p-1; }
+  .status[data-open=true] { @apply bg-bg; }
+  .status[data-open=true] #tray { @apply p-3 max-[760px]:p-1; }
+  .status[data-busy=true] #tray { @apply bg-linear-to-b from-[#ffe777] to-[#ffb02e] text-[#141c3c] hover:brightness-105; }
+  /* The box grows to show the list, and closes at once so that it never moves under the pointer. A narrow sidebar has no room, so there the list opens beside it. */
+  #transfers { @apply invisible max-h-0 overflow-x-hidden overflow-y-auto bg-bg outline-none; }
+  #transfers[data-open=true] { @apply visible max-h-[max(110px,min(440px,calc(100dvh-320px)))] border-t border-line min-[760px]:motion-safe:transition-[max-height] min-[760px]:motion-safe:duration-200; }
+  @media (width < 760px) {
+    #transfers[data-open=true] { @apply fixed bottom-3 left-16 z-20 max-h-[calc(100dvh-24px)] w-72 rounded-xl border shadow-2xl shadow-black/40; }
+  }
   .btn-main { @apply border-transparent bg-[#1f5fce] text-white hover:bg-[#184fae]; }
 }
