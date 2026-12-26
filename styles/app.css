@@ -17,11 +17,12 @@
   :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 }
 @layer components {
-  .cols { @apply grid grid-cols-[minmax(0,1fr)_150px] items-center gap-3 @xl:grid-cols-[minmax(0,1fr)_160px_84px] @2xl:grid-cols-[minmax(0,1fr)_160px_84px_96px]; }
+  .cols { @apply grid grid-cols-[minmax(0,1fr)_150px_28px] items-center gap-3 @xl:grid-cols-[minmax(0,1fr)_160px_84px_28px] @2xl:grid-cols-[minmax(0,1fr)_160px_84px_96px_28px]; }
   .c-size { @apply hidden whitespace-nowrap @xl:block; }
   .c-date { @apply hidden whitespace-nowrap @2xl:block; }
   .tool { @apply grid size-9 shrink-0 place-items-center rounded-lg text-lg text-mute hover:bg-hover hover:text-ink disabled:opacity-35 disabled:hover:bg-transparent aria-pressed:bg-hover aria-pressed:text-ink; }
   .nav { @apply flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-mute hover:bg-hover hover:text-ink max-[760px]:justify-center max-[760px]:px-0 aria-[current=page]:bg-sel aria-[current=page]:font-medium aria-[current=page]:text-ink; }
   .btn { @apply flex items-center justify-center gap-2 rounded-lg border border-line bg-raised px-3 py-2 font-medium whitespace-nowrap hover:bg-hover active:translate-y-px; }
+  .menu-item { @apply flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left hover:bg-hover; }
   .btn-main { @apply border-transparent bg-[#1f5fce] text-white hover:bg-[#184fae]; }
 }
