@@ -1,10 +1,11 @@
 //! The SKDrive window. What it does is described in docs/feats/interface/design-interface.md,
 //! and where the upload states come from in docs/feats/upload-status/design-window-link.md.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod chooser;
 mod files;
 
 use files::{Item, Trouble};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use skdrive_engine::{
     link::{self, Lost, Message},
     mounts::{discover, is_connected, Folders, Mount, Problem},
@@ -63,6 +64,18 @@ struct Drive {
 struct Drives {
     drives: Vec<Drive>,
     problems: Vec<Problem>,
+    /// Whether VS Code can be offered.
+    code: bool,
+}
+
+/// What a file is opened with.
+#[derive(Clone, Copy, PartialEq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum With {
+    Default,
+    /// Whatever is picked in the system's app chooser.
+    Chooser,
+    Code,
 }
 
 #[derive(Serialize)]
@@ -103,7 +116,7 @@ async fn drives(app: AppHandle) -> Result<Drives, Trouble> {
             .map(|m| Drive { id: m.id.clone(), label: m.label.clone(), connected: is_connected(&m.path) })
             .collect();
         *lock(&app.state::<App>().mounts) = found.mounts;
-        Ok(Drives { drives, problems: found.problems })
+        Ok(Drives { drives, problems: found.problems, code: files::has_code() })
     })
     .await
 }
@@ -144,7 +157,7 @@ fn buffered(meta_root: &Path, path: &str) -> PathBuf {
 }
 
 #[tauri::command]
-async fn open_file(app: AppHandle, drive: String, path: String) -> Result<(), Trouble> {
+async fn open_file(app: AppHandle, drive: String, path: String, with: With) -> Result<(), Trouble> {
     away(move || {
         let state = app.state::<App>();
         let mount = state.mount(&drive)?;
@@ -152,6 +165,9 @@ async fn open_file(app: AppHandle, drive: String, path: String) -> Result<(), Tr
             return Err(Trouble::Disconnected);
         }
         let file = files::within(&mount.path, &path)?;
+        if with == With::Code && file.is_dir() {
+            return files::open_in_code(&file);
+        }
         let key = (drive.clone(), path.clone());
         let stop = Arc::new(AtomicBool::new(false));
         if lock(&state.opening).contains_key(&key) {
@@ -163,7 +179,15 @@ async fn open_file(app: AppHandle, drive: String, path: String) -> Result<(), Tr
         });
         lock(&state.opening).remove(&key);
         got?;
-        files::open_in_app(&file)
+        match with {
+            With::Default => match files::open_in_app(&file) {
+                // No app knows this kind of file, so ask which one to use.
+                Err(Trouble::NoApp) => chooser::show(&file),
+                done => done,
+            },
+            With::Chooser => chooser::show(&file),
+            With::Code => files::open_in_code(&file),
+        }
     })
     .await
 }

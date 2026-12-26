@@ -1,6 +1,6 @@
 // Drives the real SKDrive window on a hidden display, against a real rclone mount of throwaway
 // local folders. Nothing goes to the internet and no real drive is touched.
-//   cargo build -p skdrive && cargo build -p skdrive-engine --example link && node tests/ui/window.mjs [SCREENSHOT_FOLDER]
+//   cargo build -p skdrive --bins --examples && cargo build -p skdrive-engine --example link && node tests/ui/window.mjs [SCREENSHOT_FOLDER]
 // Needs rclone, FUSE, weston and WebKitWebDriver.
 import { spawn, execFileSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, statSync, copyFileSync } from 'node:fs';
@@ -30,11 +30,15 @@ writeFileSync(join(units, 'gdrive-demo.service'), `[Service]\nExecStart=/usr/bin
 writeFileSync(join(units, 'gdrive-other.service'), `[Service]\nExecStart=/usr/bin/rclone mount t:${at('remote')} ${at('nowhere')} --cache-dir ${at('cache2')}\n`);
 writeFileSync(join(units, 'gdrive-broken.service'), '[Service]\nExecStart=/usr/bin/something else\n');
 writeFileSync(at('bin/xdg-open'), `#!/bin/sh\ncase "$1" in *.ods) exit 3;; esac\nreadlink /proc/$$/fd/2 > ${at('errors-go-to')}\nps -o pgid= $$ | tr -d ' ' > ${at('group')}; echo $$ >> ${at('group')}\nprintf '%s\\n' "$1" >> ${at('opened')}\n`, { mode: 0o755 });
+writeFileSync(at('bin/code'), `#!/bin/sh\nprintf '%s\\n' "$1" >> ${at('in-code')}\n`, { mode: 0o755 });
+const lines = name => existsSync(at(name)) ? readFileSync(at(name), 'utf8') : '';
 const opened = () => existsSync(at('opened')) ? readFileSync(at('opened'), 'utf8') : '';
 const mounted = () => readFileSync('/proc/self/mounts', 'utf8').includes(` ${at('Demo Drive').replace(' ', '\\040')} fuse.rclone`);
 const rclone = async () => { rmSync(at('run/gdrive-demo/rclone.sock'), { force: true }); const p = start('rclone', ['--config', at('conf'), 'mount', `t:${at('remote')}`, at('Demo Drive'), '--cache-dir', at('cache'), '--vfs-cache-mode', 'full', '--vfs-write-back', '2s', '--bwlimit', '3M', '--dir-cache-time', '1s', '--rc', '--rc-addr', `unix://${at('run/gdrive-demo/rclone.sock')}`]); await until('the mount', mounted); return p; };
-const bus = `unix:path=${at('run/bus')}`;
-const background = () => process.env.BACKGROUND ? start(resolve(process.env.BACKGROUND), [], { DBUS_SESSION_BUS_ADDRESS: bus }) : start(join(repo, 'target/debug/examples/link'), [at('state/uploads.json')]);
+const bus = `unix:path=${at('run/bus')}`; env.DBUS_SESSION_BUS_ADDRESS = bus;
+// Starts nothing by itself, so this PC's real desktop services can't be pulled into the test.
+writeFileSync(at('bus.conf'), `<busconfig><type>session</type><listen>${bus}</listen><auth>EXTERNAL</auth><policy context="default"><allow send_destination="*" eavesdrop="true"/><allow eavesdrop="true"/><allow own="*"/></policy></busconfig>`);
+const background = () => process.env.BACKGROUND ? start(resolve(process.env.BACKGROUND), []) : start(join(repo, 'target/debug/examples/link'), [at('state/uploads.json')]);
 const end = p => new Promise(r => { if (p.exitCode !== null || p.signalCode) return r(); p.on('exit', r); p.kill('SIGKILL'); });
 
 let id;
@@ -73,8 +77,8 @@ const check = async (name, f) => { const t = Date.now(); try { await f(); consol
 try {
   start('weston', ['--backend=headless', '--renderer=pixman', '--socket=skd', '--width=1400', '--height=900', '--idle-time=0']);
   await until('the hidden display', () => existsSync(at('run/skd')));
-  // A private message bus, so the real program's notifications never reach this desktop.
-  if (process.env.BACKGROUND) { start('dbus-daemon', ['--session', '--nofork', `--address=${bus}`]); await until('the bus', () => existsSync(at('run/bus'))); }
+  // A private message bus, so no notification or app chooser reaches this desktop.
+  start('dbus-daemon', ['--nofork', `--config-file=${at('bus.conf')}`]); await until('the bus', () => existsSync(at('run/bus')));
   let mountedBy = await rclone();
   start('WebKitWebDriver', [`--port=${port}`]);
   id = (await until('the window', () => wd('POST', '/session', { capabilities: { alwaysMatch: { 'webkitgtk:browserOptions': { binary: join(repo, 'target/debug/skdrive'), args: [] } } } }), 20000)).sessionId;
@@ -132,7 +136,23 @@ try {
     await press('[data-act=stop]'); await says('stopped', () => js(`return document.getElementById('toasts').innerText`), /Download stopped/); await sleep(500); assert.equal(opened(), '');
     await click('Film.mp4', 2); await until('it opened', () => opened().includes('/Film.mp4'), 20000);
     assert.equal(readFileSync(at('errors-go-to'), 'utf8').trim(), '/dev/null'); const [group, self] = readFileSync(at('group'), 'utf8').trim().split('\n'); assert.equal(group, self, 'the app shares SKDrive’s group');
-    await click('Budget.ods', 2); await says('no app', () => js(`return document.getElementById('toasts').innerText`), /No app could open Budget.ods/);
+  });
+  const toasts = () => js(`return document.getElementById('toasts').innerText`), focus = () => js(`return document.activeElement.innerText || document.activeElement.dataset.act`);
+  await check('a file no app knows opens the app chooser, and says so if there is none', async () => {
+    await click('Budget.ods', 2); await says('no chooser', toasts, /Budget.ods wasn’t opened. The list of apps couldn’t be shown/);
+    start(join(repo, 'target/debug/examples/chooser'), [at('asked')]); await sleep(500); await js(`document.getElementById('toasts').replaceChildren()`);
+    await click('Budget.ods', 2); await until('the chooser', () => lines('asked') === `${at('Demo Drive/Budget.ods')} ask=true\n`);
+    await upload('Budget.ods', /Nothing waiting|On Google/); assert.equal(await toasts(), '', 'closing the chooser is not an error');
+  });
+  await check('the arrow beside Open offers Open with… and Open with VS Code, by mouse and keyboard', async () => {
+    const before = opened(); await click('Report 10.pdf'); await press('[data-act=more]'); assert.deepEqual(await js(`return [...document.querySelectorAll('[role=menuitem]')].map(e => e.innerText.trim())`), ['Open with…', 'Open with VS Code']);
+    const b = await js(`const b=document.querySelector('[role=menu]').getBoundingClientRect(),p=document.getElementById('panel').getBoundingClientRect(); return [b.left>=p.left, b.right<=p.right, b.bottom<=innerHeight]`); assert.deepEqual(b, [true, true, true]); await shot('9-open-menu');
+    await type(KEY.down); assert.match(await focus(), /VS Code/); await type(KEY.down); assert.match(await focus(), /Open with…/); await type(KEY.esc); assert.equal(await focus(), 'more'); assert.equal(await js(`return !!document.querySelector('[role=menu]')`), false);
+    await type(KEY.down); await type(KEY.down); await type(KEY.enter); await until('VS Code', () => lines('in-code') === `${at('Demo Drive/Report 10.pdf')}\n`);
+    await until('ready', () => js(`return document.querySelector('[data-act=more]') && document.querySelector('[data-up]') && !document.getElementById('rows').innerText.includes('Opening')`));
+    await press('[data-act=more]'); await press('[data-act=chooser]'); await until('the chooser', () => lines('asked').endsWith('/Report 10.pdf ask=true\n')); assert.equal(opened(), before, 'the default app stays out of it');
+    await click('Report 2.pdf'); await press('[data-act=more]'); await click('Report 10.pdf'); assert.equal(await js(`return !!document.querySelector('[role=menu]')`), false, 'clicking elsewhere closes the menu');
+    await click('Documents'); await press('[data-act=more]'); assert.deepEqual(await js(`return [...document.querySelectorAll('[role=menuitem]')].map(e => e.innerText.trim())`), ['Open with VS Code']); await press('[data-act=code]'); await until('the folder in VS Code', () => lines('in-code').endsWith('/Demo Drive/Documents\n'));
   });
   await check('10,000 files stay quick, with few rows drawn', async () => {
     const t = Date.now(); await click('Large folder', 2); await until('the list', async () => (await heading()) === 'Large folder' && (await names()).length); const took = Date.now() - t;

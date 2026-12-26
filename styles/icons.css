@@ -3,6 +3,8 @@
 @font-face { font-family: "Phosphor-Fill"; src: url("icons/Phosphor-Fill.woff2") format("woff2"); font-display: block; }
 .ph, .ph-fill { font-style: normal; font-weight: normal; line-height: 1; font-family: "Phosphor"; -webkit-font-smoothing: antialiased; }
 .ph-fill { font-family: "Phosphor-Fill"; }
+.ph.ph-app-window::before { content: "\e5da"; }
+.ph.ph-code::before { content: "\e1bc"; }
 .ph.ph-arrow-left::before { content: "\e058"; }
 .ph.ph-arrow-right::before { content: "\e06c"; }
 .ph.ph-arrow-up::before { content: "\e08e"; }
