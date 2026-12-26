@@ -4,9 +4,9 @@ use serde::Serialize;
 use std::{
     fs, io,
     io::Read,
-    os::unix::fs::MetadataExt,
+    os::unix::{fs::MetadataExt, process::CommandExt},
     path::{Component, Path, PathBuf},
-    process::Command,
+    process::{Command, Stdio},
     sync::{
         atomic::{AtomicBool, AtomicUsize, Ordering},
         mpsc, Arc,
@@ -175,9 +175,16 @@ fn read_all(mut from: impl Read + Send + 'static, size: u64, stop: &AtomicBool, 
     }
 }
 
-/// Hands the file to its default app.
+/// Hands the file to its default app. The app gets no share of SKDrive's terminal, so its messages
+/// don't appear there and Ctrl+C there doesn't close it.
 pub fn open_in_app(file: &Path) -> Result<(), Trouble> {
-    let status = Command::new("xdg-open").arg(file).status()?;
+    let status = Command::new("xdg-open")
+        .arg(file)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .process_group(0)
+        .status()?;
     if status.success() { Ok(()) } else { Err(Trouble::NoApp) }
 }
 
