@@ -12,8 +12,11 @@ use apps::Kind;
 use files::{Item, Trouble};
 use serde::{Deserialize, Serialize};
 use skdrive_engine::{
+    ask::{self, Answer, Item as Choice, Question},
+    keep,
     link::{self, Lost, Message},
     mounts::{discover, is_connected, Folders, Mount, Problem},
+    policy::Policy,
 };
 use std::{
     collections::HashMap,
@@ -109,6 +112,8 @@ struct Listing {
     items: Vec<Item>,
     /// How many scans had been reported once the listing was finished.
     checks: u64,
+    /// The drive can't be reached, so only what is kept on this PC is listed.
+    kept_only: bool,
 }
 
 /// What the window is told about the link.
@@ -153,33 +158,25 @@ async fn list(app: AppHandle, drive: String, path: String) -> Result<Listing, Tr
         let state = app.state::<App>();
         let mount = state.mount(&drive)?;
         let folder = files::within(&mount.path, &path)?;
-        let items = files::in_time(&state.waiting_on(&drive), LISTING, move || {
+        let kept = keep::folder_for(&choices(), &mount, &lock(&state.mounts)).map(|f| f.join(&path));
+        let listed = files::in_time(&state.waiting_on(&drive), LISTING, move || {
             files::list(&folder, || is_connected(&mount.path))
-        })?;
-        Ok(Listing { items, checks: state.checks.load(Ordering::SeqCst) })
+        });
+        let checks = state.checks.load(Ordering::SeqCst);
+        match (listed, kept) {
+            (Ok(items), _) => Ok(Listing { items, checks, kept_only: false }),
+            // Unless the folder is really gone: then an old copy of it would mislead.
+            (Err(trouble), Some(kept)) if trouble != Trouble::Missing => {
+                // With nothing kept here, say why the drive can't be shown. It must never look empty.
+                match files::list(&kept, || true) {
+                    Ok(items) if !items.is_empty() => Ok(Listing { items, checks, kept_only: true }),
+                    _ => Err(trouble),
+                }
+            }
+            (Err(trouble), _) => Err(trouble),
+        }
     })
     .await
-}
-
-/// rclone keeps `<cache>/vfsMeta/<remote>/…` for records and `<cache>/vfs/<remote>/…` for contents.
-fn buffered(meta_root: &Path, path: &str) -> PathBuf {
-    let mut swapped = false;
-    let parts: Vec<_> = meta_root.components().collect();
-    let last = parts.iter().rposition(|c| c.as_os_str() == "vfsMeta");
-    let root: PathBuf = parts
-        .iter()
-        .enumerate()
-        .map(|(i, c)| {
-            if Some(i) == last {
-                swapped = true;
-                "vfs".as_ref()
-            } else {
-                c.as_os_str()
-            }
-        })
-        .collect();
-    debug_assert!(swapped, "a mount's records are always under vfsMeta");
-    root.join(path)
 }
 
 #[tauri::command]
@@ -187,10 +184,13 @@ async fn open_file(app: AppHandle, drive: String, path: String, with: With) -> R
     away(move || {
         let state = app.state::<App>();
         let mount = state.mount(&drive)?;
+        let file = files::within(&mount.path, &path)?;
+        if let Some(kept) = kept_copy(&state, &mount, &path) {
+            return open_with(&kept, with);
+        }
         if !is_connected(&mount.path) {
             return Err(Trouble::Disconnected);
         }
-        let file = files::within(&mount.path, &path)?;
         if with == With::Code && file.is_dir() {
             return files::open_in_code(&file);
         }
@@ -200,20 +200,108 @@ async fn open_file(app: AppHandle, drive: String, path: String, with: With) -> R
             return Ok(());
         }
         lock(&state.opening).insert(key.clone(), stop.clone());
-        let got = files::download(&file, &buffered(&mount.meta_root, &path), &stop, |percent| {
+        let got = files::download(&file, &mount.buffered(&path), &stop, |percent| {
             let _ = app.emit("downloading", Downloading { drive: drive.clone(), path: path.clone(), percent });
         });
         lock(&state.opening).remove(&key);
         got?;
-        match with {
-            With::Default => match files::open_in_app(&file) {
-                // No app knows this kind of file, so ask which one to use.
-                Err(Trouble::NoApp) => chooser::show(&file),
-                done => done,
-            },
-            With::Chooser => chooser::show(&file),
-            With::Code => files::open_in_code(&file),
+        open_with(&file, with)
+    })
+    .await
+}
+
+fn open_with(file: &Path, with: With) -> Result<(), Trouble> {
+    match with {
+        With::Default => match files::open_in_app(file) {
+            // No app knows this kind of file, so ask which one to use.
+            Err(Trouble::NoApp) => chooser::show(file),
+            done => done,
+        },
+        With::Chooser => chooser::show(file),
+        With::Code => files::open_in_code(file),
+    }
+}
+
+fn choices() -> PathBuf {
+    keep::choices_in(&Folders::from_env().state())
+}
+
+fn ask(question: &Question) -> std::io::Result<Answer> {
+    ask::ask(&ask::socket_in(Path::new(&Folders::from_env().runtime)), question)
+}
+
+/// The copy to open instead of the one on the drive. The background program says whether Google has
+/// something newer. Without it, the kept copy is the best there is.
+fn kept_copy(state: &App, mount: &Mount, path: &str) -> Option<PathBuf> {
+    let kept = keep::copy_of(&choices(), mount, &lock(&state.mounts), path)?;
+    match ask(&Question::Open { drive: mount.id.clone(), path: path.into() }) {
+        Ok(Answer::Open { kept }) => kept,
+        _ => Some(kept),
+    }
+}
+
+/// Changes storage choices, and gives back what they were. Only the background program saves them.
+#[tauri::command]
+async fn choose(drive: String, items: Vec<Choice>) -> Result<Vec<Choice>, Trouble> {
+    away(move || {
+        if items.iter().any(|(p, _)| p.is_empty() || files::within(Path::new("/"), p).is_err()) {
+            return Err(Trouble::Missing);
         }
+        changed(&Question::Choose { drive, items })
+    })
+    .await
+}
+
+#[tauri::command]
+async fn choose_for_new_files(policy: Policy) -> Result<(), Trouble> {
+    away(move || changed(&Question::ForNewFiles { policy }).map(drop)).await
+}
+
+fn changed(question: &Question) -> Result<Vec<Choice>, Trouble> {
+    match ask(question) {
+        Ok(Answer::Done { before }) => Ok(before),
+        Ok(Answer::Failed { why }) => Err(Trouble::Other(why)),
+        Ok(other) => Err(Trouble::Other(format!("an unexpected answer: {other:?}"))),
+        Err(_) => Err(Trouble::NoBackground),
+    }
+}
+
+/// How many bytes some items hold, to say how long downloading them again would take.
+#[tauri::command]
+async fn measure(app: AppHandle, drive: String, paths: Vec<String>) -> Result<u64, Trouble> {
+    away(move || {
+        let state = app.state::<App>();
+        let mount = state.mount(&drive)?;
+        // Counted apart, so that measuring a huge folder never stops the drive from being listed.
+        files::in_time(&state.waiting_on(&format!("{drive}, measuring")), LISTING, move || {
+            let mut total = 0;
+            for path in paths {
+                let mut todo = vec![files::within(&mount.path, &path)?];
+                while let Some(at) = todo.pop() {
+                    let m = std::fs::symlink_metadata(&at)?;
+                    if m.is_dir() {
+                        for e in std::fs::read_dir(&at)? {
+                            todo.push(e?.path());
+                        }
+                    } else {
+                        total += m.len();
+                    }
+                }
+            }
+            if is_connected(&mount.path) { Ok(total) } else { Err(Trouble::Disconnected) }
+        })
+    })
+    .await
+}
+
+/// Shows the kept folder in the file explorer.
+#[tauri::command]
+async fn open_kept_folder(app: AppHandle, chosen: Option<String>) -> Result<(), Trouble> {
+    away(move || {
+        let state = app.state::<App>();
+        let mounts = lock(&state.mounts).clone();
+        let folder = mounts.first().and_then(|m| keep::folder_for(&choices(), m, &mounts)).ok_or(Trouble::Missing)?;
+        apps::open(Kind::Files, folder.parent().ok_or(Trouble::Missing)?, chosen.as_deref())
     })
     .await
 }
@@ -274,8 +362,8 @@ async fn download(app: AppHandle, drive: String, paths: Vec<String>, choose: boo
 fn save_all(app: &AppHandle, mount: &Mount, paths: &[String], to: &Path, stop: &AtomicBool) -> Result<(Vec<String>, usize), Trouble> {
     let look = |p: &String| save::Item::look(files::within(&mount.path, p)?, p.clone(), stop);
     let items = paths.iter().map(look).collect::<Result<Vec<_>, _>>()?;
-    let missing = items.iter().map(|i| i.missing(&buffered(&mount.meta_root, &i.path))).sum();
-    save::check_room(to, items.iter().map(save::Item::size).sum(), &buffered(&mount.meta_root, ""), missing)?;
+    let missing = items.iter().map(|i| i.missing(&mount.buffered(&i.path))).sum();
+    save::check_room(to, items.iter().map(save::Item::size).sum(), &mount.buffered(""), missing)?;
     let mut names = vec![];
     for i in items.iter().filter(|i| !i.is_only_online()) {
         names.push(i.save(to, stop, |percent| {
@@ -291,7 +379,11 @@ async fn rename_item(app: AppHandle, drive: String, path: String, name: String) 
         let state = app.state::<App>();
         let _busy = Busy::new(&state);
         let mount = state.mount(&drive)?;
-        change::rename(&mount.path, &path, &name, || is_connected(&mount.path))
+        change::rename(&mount.path, &path, &name, || is_connected(&mount.path))?;
+        // If the background program is off, there is nobody to tell, and the new name has no choice.
+        let to = path.rfind('/').map_or_else(|| name.clone(), |i| format!("{}/{name}", &path[..i]));
+        let _ = ask(&Question::Renamed { drive, from: path, to });
+        Ok(())
     })
     .await
 }
@@ -429,7 +521,7 @@ fn main() {
     let Some(_only) = instance::claim() else { return };
     tauri::Builder::default()
         .manage(App::default())
-        .invoke_handler(tauri::generate_handler![drives, list, open_file, stop_opening, download, rename_item, delete_item, installed_apps, open_outside, follow_uploads, background, set_background, start_background])
+        .invoke_handler(tauri::generate_handler![drives, list, open_file, stop_opening, download, rename_item, delete_item, installed_apps, open_outside, follow_uploads, background, set_background, start_background, choose, choose_for_new_files, measure, open_kept_folder])
         .setup(|app| {
             instance::ready(app.handle().clone());
             Ok(())
@@ -444,16 +536,4 @@ fn main() {
         })
         .run(tauri::generate_context!())
         .expect("the SKDrive window could not start");
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn finds_rclones_own_copy() {
-        let at = buffered(Path::new("/c/vfsMeta/gdrive/Sub"), "a/b.txt");
-        assert_eq!(at, Path::new("/c/vfs/gdrive/Sub/a/b.txt"));
-        assert_eq!(buffered(Path::new("/vfsMeta/vfsMeta/r"), "f"), Path::new("/vfsMeta/vfs/r/f"));
-    }
 }

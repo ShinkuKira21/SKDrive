@@ -15,14 +15,13 @@ use signal_hook::{consts::SIGTERM, iterator::Signals};
 use skdrive_engine::{
     ask,
     engine::Engine,
-    keep::{Keeper, Note},
+    keep::{self, Keeper, Note},
     link::{socket_in, Server},
     mounts::{discover, is_connected, Folders, Found},
     progress,
 };
 use std::{
     collections::HashMap,
-    env,
     error::Error,
     fs, io,
     io::Write,
@@ -246,17 +245,12 @@ fn now() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs()
 }
 
-fn state_dir(home: &str) -> PathBuf {
-    let base = env::var_os("XDG_STATE_HOME").map(PathBuf::from).filter(|p| p.is_absolute());
-    base.unwrap_or_else(|| Path::new(home).join(".local/state")).join("skdrive")
-}
-
 fn run() -> Result<(), Box<dyn Error>> {
     let folders = Folders::from_env();
     if folders.home.is_empty() {
         return Err("HOME is not set".into());
     }
-    let dir = state_dir(&folders.home);
+    let dir = folders.state();
     fs::DirBuilder::new().recursive(true).mode(0o700).create(&dir)?;
     // Two copies would overwrite each other's record of what has been announced. Held until exit.
     let lock = fs::OpenOptions::new().write(true).create(true).truncate(false).open(dir.join("lock"))?;
@@ -268,7 +262,7 @@ fn run() -> Result<(), Box<dyn Error>> {
     if let Some(d) = damaged {
         eprintln!("the record of earlier uploads was damaged and moved to {}", d.display());
     }
-    let (keeper, damaged) = Keeper::open(dir.join("choices.json"))?;
+    let (keeper, damaged) = Keeper::open(keep::choices_in(&dir))?;
     if let Some(d) = damaged {
         eprintln!("the storage choices were damaged and moved to {}. No copy is cleared because of it", d.display());
     }

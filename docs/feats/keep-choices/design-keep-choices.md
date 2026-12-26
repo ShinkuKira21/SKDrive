@@ -1,6 +1,7 @@
 # Keep choices
 
-**Status:** Approved on 26 December 2026. Not built yet.
+**Status:** Approved on 26 December 2026, and built the same day except for [what is left out](#not-built-yet).
+Where building it changed the approved text, [Changed while building](#changed-while-building) says how.
 
 Each file or folder gets one of four choices. The menu, the wording and the list column are in
 [Interface](../interface/design-interface.md#policy-choices). This document says what each choice
@@ -90,8 +91,8 @@ was not.
 
 ### The kept folder
 
-- It is on the same drive as rclone's buffer, but outside it. Settings shows where it is, how
-  much it holds, and lets it be moved.
+- It is on the same drive as rclone's buffer, but outside it. Settings shows where it is and how
+  much it holds. It can't be moved from there yet.
 - Inside, each drive has a folder with the same names and layout as Google, so it can be used in
   any file explorer.
 - SKDrive leaves at least 20 GB free on that drive, the same as the buffer. The size of the whole
@@ -122,14 +123,14 @@ opening a kept file in SKDrive checks it first, for 2 seconds at most.
 | --- | --- | --- |
 | Unchanged | Unchanged | Nothing |
 | Unchanged | Changed | The kept copy is downloaded again and replaced in one step |
-| Changed | Unchanged | It is copied into the Google folder, so it is uploaded and followed like any other file |
+| Changed | Unchanged | rclone uploads it straight to Google, and SKDrive checks that Google then has the same checksum |
 | Changed | Changed | **Both are kept.** Google's keeps the name. This PC's is uploaded beside it as `Name (from this PC, 26 Dec 2026 14.05).ext`, and a notification says so |
 | Changed | Deleted | This PC's is uploaded again under the same name, and a notification says so |
 | Unchanged | Deleted or moved | The kept copy goes to this PC's bin |
 | Missing | Any | It is downloaded again. Deleting from the kept folder never deletes from Google |
 
-- A changed kept copy shows **Waiting** until rclone has recorded its upload as finished. The base
-  is updated only then.
+- A changed kept copy shows **Sending your edit** until Google has the same checksum. The base is
+  updated only then.
 - If Google can't be reached, the state of Google is unknown. It is never read as deleted.
 - Google is checked again just before a changed copy is sent. A change made in the seconds between
   could still be replaced, and Google keeps the earlier version in its version history.
@@ -161,7 +162,7 @@ A kept copy is removed only when all of these are true at that moment:
 1. The choice is Cloud only or Automatic, or its 30 days are over.
 2. The kept copy matches its base.
 3. rclone has no waiting or unknown record of the file.
-4. Google has been asked directly and has the same size and checksum.
+4. Google has been asked directly and still has the file: the same version as the base, or a newer one.
 5. No app has the kept copy open.
 
 Otherwise it stays, and SKDrive tries again later. Files in the buffer are never cleared by SKDrive.
@@ -178,6 +179,22 @@ Otherwise it stays, and SKDrive tries again later. Files in the buffer are never
 
 Kept files still open. They are not refreshed, edits to them are not sent, and nothing is cleared.
 The window says so, and Exit in the top bar menu says so when an edit is waiting.
+
+## Changed while building
+
+- **A changed kept copy goes straight to Google**, not through the Google folder. Copying it there could be cut
+  short and leave half a file to be uploaded. Going direct, Google keeps the old version until all of the new one has
+  arrived. The price: it doesn't show in Transfers, and there is no Uploaded notification for it.
+- **Clearing accepts a newer version on Google.** The approved rule asked for the same checksum, so a copy that Google had
+  since replaced would first have been downloaded again, only to be cleared.
+- **Files that apps make while working**, such as lock files, never get the policy for new files.
+- **A clash is checked again after a minute**, so the second copy in a kept folder is kept soon too.
+
+## Not built yet
+
+- Moving the kept folder from Settings.
+- Downloads for the kept folder in Transfers. The Storage column shows them.
+- OneDrive. It isn't offered, because SKDrive doesn't support OneDrive yet.
 
 ## Drives
 
@@ -199,9 +216,24 @@ The window says so, and Exit in the top bar menu says so when an edit is waiting
 - Then the same with files made for the test, in a folder made for the test on Google Drive. Never
   in a shared folder.
 
+## What was checked
+
+On 26 December 2026:
+
+- **With a local folder standing in for Google:** every row under Staying in step, being offline, a drive without
+  room, a missing kept drive, the 30 days, and renaming.
+- **Force-stopped 14 times at different moments** while keeping, sending and clearing 40 files that were being changed on
+  both sides. No version was lost, and everything matched afterwards. Three runs.
+- **On Google Drive, in a folder made for it:** keeping, editing, a clash, Cloud only and keeping again. Every file's
+  contents were compared.
+- **In the window, on a hidden display:** the menu, the column, the details panel, Settings, and a lost drive.
+
 ## Not checked yet
 
-- Nothing here has been tried against Google itself, including the checksum comparison.
+- A power cut. The background program was force-stopped at many moments instead.
+- A file deleted on Google itself. This was tested only with a local folder standing in for it.
+- Google Docs, Sheets and Slides in a kept folder.
+- The 30 days on a real clock. The tests move the clock themselves.
 - How long a large kept folder takes to compare every 15 minutes, and whether Google limits it.
 
 Source: CJB knowledge `db0bff35-bfc6-40e7-b681-0370d28d895d`, revision 4.

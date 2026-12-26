@@ -280,6 +280,11 @@ fn drive_folder(root: &Path, mount: &Mount, mounts: &[Mount]) -> PathBuf {
     root.join(if shared { format!("{} ({})", mount.label, mount.id) } else { mount.label.clone() })
 }
 
+/// Where the choices are saved.
+pub fn choices_in(state: &Path) -> PathBuf {
+    state.join("choices.json")
+}
+
 fn is_ready(root: &Path) -> bool {
     root.join(MARK).is_file()
 }
@@ -533,10 +538,11 @@ impl Keeper {
                 continue;
             }
             self.soon.store(false, Ordering::Relaxed);
-            for note in self.pass(&mounts, now()) {
-                tell(note);
-            }
-            again = lock(&self.progress).files.values().flatten().any(|(_, d)| matches!(d, Doing::Later | Doing::Downloading | Doing::Sending));
+            let notes = self.pass(&mounts, now());
+            // A second copy put on Google may have to be kept too, once the drive lists it.
+            let second = notes.iter().any(|n| matches!(n, Note::BothChanged { .. }));
+            notes.into_iter().for_each(&tell);
+            again = second || lock(&self.progress).files.values().flatten().any(|(_, d)| matches!(d, Doing::Later | Doing::Downloading | Doing::Sending));
             last = Some(Instant::now());
         }
     }
@@ -612,7 +618,9 @@ impl Keeper {
         // Left by a run that was stopped part-way. Nothing in it was ever offered as a kept copy.
         let _ = fs::remove_dir_all(root.join(INCOMING));
         for mount in mounts.iter().filter(|m| is_connected(&m.path)) {
-            let why = self.pass_one(mount, mounts, &root, now, &mut notes).err().map(|e| e.to_string()).unwrap_or_default();
+            // Interrupted means that a new choice stopped a download, so nothing is wrong.
+            let failed = self.pass_one(mount, mounts, &root, now, &mut notes).err().filter(|e| e.kind() != io::ErrorKind::Interrupted);
+            let why = failed.map(|e| e.to_string()).unwrap_or_default();
             let before = lock(&self.trouble).insert(mount.id.clone(), why.clone());
             if !why.is_empty() && before.is_none_or(|b| b.is_empty()) {
                 eprintln!("kept files on {} have to wait: {why}", mount.id);

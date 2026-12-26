@@ -55,6 +55,12 @@ impl Folders {
         let get = |k| env::var(k).unwrap_or_default();
         Self { home: get("HOME"), runtime: get("XDG_RUNTIME_DIR") }
     }
+
+    /// Where SKDrive remembers things.
+    pub fn state(&self) -> PathBuf {
+        let base = env::var_os("XDG_STATE_HOME").map(PathBuf::from).filter(|p| p.is_absolute());
+        base.unwrap_or_else(|| Path::new(&self.home).join(".local/state")).join("skdrive")
+    }
 }
 
 /// `unit_dir` is normally `~/.config/systemd/user`.

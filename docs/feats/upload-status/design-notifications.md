@@ -109,7 +109,8 @@ While this program runs, SKDrive's icon shows in the top bar, so it can be seen 
   only once GNOME has accepted the finished notification. If the program is killed at exactly that
   moment, the notification can appear twice, which is better than not at all.
   Killed just as progress first appears, it can leave an old progress notification to dismiss.
-- It only reads. It never changes the mounts or the files.
+- The part that watches uploads only reads. It never changes the mounts or the files. The same program also looks after
+  [the storage choices](../keep-choices/design-keep-choices.md), which has its own rules for that.
 
 ## How it will be checked
 

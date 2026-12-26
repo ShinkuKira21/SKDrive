@@ -44,7 +44,8 @@ const driveNow = () => drives.find(d => d.id === place.drive);
 const pathOf = i => join(place.path, i.name);
 const keyOf = (drive, path) => `${drive}\n${path}`;
 const stateOf = i => i.dir ? picture.folder(place.drive, pathOf(i), i.listedAt) : picture.file(place.drive, pathOf(i), i.listedAt);
-const rows = () => shown ??= sorted(folder.items.filter(i => i.name.toLowerCase().includes(query.toLowerCase())), ...sort, stateOf);
+const storageOf = i => picture.storage(place.drive, pathOf(i), i.dir);
+const rows = () => shown ??= sorted(folder.items.filter(i => i.name.toLowerCase().includes(query.toLowerCase())), ...sort, stateOf, storageOf);
 
 /* ---------- words for each state ---------- */
 const troubleText = (t, what, failed = 'couldn’t be opened') => ({
@@ -58,6 +59,7 @@ const troubleText = (t, what, failed = 'couldn’t be opened') => ({
   no_folders: 'The list of folders couldn’t be shown',
   name_taken: `That name is already used in this folder. ${what} wasn’t renamed`,
   bad_name: 'A name can’t be empty, contain a slash or be too long',
+  no_background: 'Storage choices need SKDrive’s background program, and it isn’t running. Nothing was changed',
   in_cloud: 'Choose a folder on this PC. Downloads can’t go into a cloud drive',
 })[t?.kind] || `${what} ${failed}. ${t?.detail || t || ''}`;
 
@@ -76,6 +78,77 @@ function cell(i) {
     case 'checking': return '<span class="text-mute">Checking</span>';
     default: return say('question', 'text-mute', 'Unknown');
   }
+}
+
+/* ---------- storage choices ---------- */
+// The order, the words for the menu and the list, and what each one does.
+const POLICIES = [
+  ['keep', 'hard-drives', 'Always on PC', 'Always on PC', 'Opens without the internet'],
+  ['thirty', 'calendar-blank', 'Keep on PC for 30 days', 'Keep for 30 days', 'Until nobody has opened it for 30 days'],
+  ['auto', 'cloud-arrow-down', 'Automatic', 'Automatic', 'On this PC while in use'],
+  ['cloud', 'cloud', 'Cloud only', 'Cloud only', 'Downloads when opened'],
+];
+const policyOf = id => POLICIES.find(p => p[0] === id);
+function storageCell(i) {
+  const s = storageOf(i), p = policyOf(s.policy);
+  if (!p) return '<span class="text-mute">Unknown</span>';
+  const [text, colour, pic] = {
+    unavailable: ['Unavailable', 'text-warn', 'warning-circle'],
+    no_room: ['No room to keep', 'text-warn', 'warning-circle'],
+    cant_keep: ['Can’t be kept', 'text-mute', 'cloud'],
+    downloading: ['Downloading', 'text-accent', 'cloud-arrow-down'],
+    sending: ['Sending your edit', 'text-accent', 'cloud-arrow-up'],
+    soon: ['Keeping soon', 'text-mute', 'clock'],
+    clearing: [`${p[3]} soon`, 'text-mute', 'clock'],
+    cleared: ['Cloud only', 'text-mute', 'cloud'],
+    pending: [`${(s.pending || 0).toLocaleString()} still to do`, 'text-mute', 'clock'],
+    after_upload: [s.policy === 'cloud' ? 'Cloud only after upload' : 'Kept after upload', 'text-mute', 'clock'],
+  }[s.is] || [p[3], 'text-mute', p[1]];
+  return `<span class="flex items-center gap-1.5 ${colour}" title="${text}">${icon(pic, 'text-base')}<span class="truncate">${text}</span></span>`;
+}
+/** Why a choice hasn't taken effect yet, for the details panel. */
+function storageNote(s, dir) {
+  if (s.is === 'no_room') return `There isn’t enough room to keep ${dir ? 'everything here' : 'it'}. It needs ${size(s.needed)}, and ${size(s.free)} can be used. SKDrive leaves 20 GB free.`;
+  return { unavailable: 'The drive that holds the kept files isn’t connected.', cant_keep: 'Google documents have no ordinary file to keep.', downloading: 'Downloading the copy now.', sending: 'Sending your edit to Google.', soon: 'The copy isn’t on this PC yet.',
+    clearing: 'A copy is still on this PC. It goes once it’s safe.', cleared: 'Not opened for 30 days. Open it to keep it again.', after_upload: s.policy === 'cloud' ? 'The upload finishes first. Then the copy goes.' : 'It’s kept once the upload finishes.', pending: `${plural(s.pending || 0, 'file')} still to do.` }[s.is] || '';
+}
+const measured = new Map; let measuring = 0; // what folders hold, so the cost of Cloud only is seen before it is chosen
+/** How much downloading some items again would take, or '' until that is known. */
+function costOf(items) {
+  const drive = place.drive, bytes = i => i.dir ? measured.get(keyOf(drive, pathOf(i))) : i.size, all = items.map(bytes);
+  if (all.includes(undefined)) {
+    clearTimeout(measuring);
+    // The wait skips folders that are only being passed on the way to another.
+    measuring = setTimeout(async () => {
+      for (const i of items.filter(i => bytes(i) === undefined)) {
+        const key = keyOf(drive, pathOf(i));
+        measured.set(key, await invoke('measure', { drive, paths: [pathOf(i)] }).catch(() => null));
+        setTimeout(() => measured.delete(key), 60000);
+      }
+      drawPanel(); fillCost();
+    }, 400);
+    return '';
+  }
+  if (all.includes(null)) return '';
+  const total = all.reduce((a, b) => a + b, 0), speed = picture.place?.speed;
+  return total ? `${size(total)} to download again${speed ? `, ${time(total / speed)}` : ''}` : '';
+}
+/** The choice that all of these have, if they share one. */
+const sharedPolicy = items => { const all = new Set(items.map(i => storageOf(i).policy)); return all.size === 1 ? [...all][0] : null; };
+async function choosePolicy(items, policy) {
+  const drive = place.drive, what = items.length === 1 ? items[0].name : plural(items.length, 'item');
+  try {
+    const before = await invoke('choose', { drive, items: items.map(i => [pathOf(i), policy]) });
+    const undo = async () => { try { await invoke('choose', { drive, items: before }); toast(`${what}: put back as it was`); } catch (t) { toast(troubleText(t, what)); } };
+    toast(`${what}: ${policyOf(policy)[2]}`, undo);
+  } catch (t) { toast(troubleText(t, what, 'couldn’t be changed')); }
+}
+function policyBox(items) {
+  const now = sharedPolicy(items), one = items.length === 1 && storageOf(items[0]), why = one ? storageNote(one, items[0].dir) : '';
+  if (picture.link !== 'on') return '<h3 class="font-semibold">Where to keep</h3><p class="mt-1 text-mute">Storage choices can’t be shown or changed while the background program is off.</p>';
+  const cost = costOf(items);
+  return `<h3 id="policy-label" class="font-semibold">Where to keep</h3>${one?.from ? `<p class="mt-0.5 text-mute">Follows the folder ${esc(base(one.from))}</p>` : ''}
+    <div role="radiogroup" aria-labelledby="policy-label" class="-mx-2 mt-2">${POLICIES.map(([id, , name, , about]) => `<button role="radio" aria-checked="${now === id}" data-act="policy-${id}" class="menu-item items-start aria-checked:bg-sel">${icon(now === id ? 'check-circle' : 'circle', `mt-px text-lg ${now === id ? 'text-accent' : 'text-mute'}`, now === id)}<span class="min-w-0 flex-1"><span class="block font-medium">${name}</span><span class="block text-xs text-mute">${id === 'cloud' && cost ? cost : about}</span></span></button>`).join('')}</div>${why ? `<p class="mt-2 ${['no_room', 'unavailable'].includes(one.is) ? 'text-warn' : 'text-mute'}">${why}</p>` : ''}`;
 }
 
 const bar = (percent, more = '') => `<span class="block overflow-hidden rounded-full bg-line ${more}"><span class="block h-full rounded-full bg-accent" style="width:${percent}%"></span></span>`;
@@ -117,9 +190,9 @@ async function load(select) {
   const mine = ++visit, { drive, path } = place;
   if (!drive) return;
   try {
-    const { items, checks: listedAt } = await invoke('list', { drive, path });
+    const { items, checks: listedAt, kept_only: keptOnly } = await invoke('list', { drive, path });
     if (mine !== visit) return;
-    folder = { is: 'ready', listedAt, items: items.map(i => ({ ...i, listedAt, id: ++nextId })) };
+    folder = { is: 'ready', keptOnly, listedAt, items: items.map(i => ({ ...i, listedAt, id: ++nextId })) };
   } catch (trouble) {
     if (mine !== visit) return;
     folder = { is: 'trouble', trouble, items: [] };
@@ -137,17 +210,17 @@ async function refresh() {
   const mine = visit, { drive, path } = place;
   refreshing = true;
   try {
-    const { items, checks: listedAt } = await invoke('list', { drive, path });
+    const { items, checks: listedAt, kept_only: keptOnly } = await invoke('list', { drive, path });
     if (mine !== visit) return;
     const known = new Map(folder.items.map(i => [i.name, i]));
     const same = (a, b) => a && a.dir === b.dir && a.size === b.size && a.modified === b.modified;
-    if (folder.is === 'ready' && items.length === folder.items.length && items.every(i => same(known.get(i.name), i))) return;
+    if (folder.is === 'ready' && folder.keptOnly === keptOnly && items.length === folder.items.length && items.every(i => same(known.get(i.name), i))) return;
     // A changed file is as good as new: a scan from before the change says nothing about it.
     const next = items.map(i => { const k = known.get(i.name); return same(k, i) ? k : { ...i, listedAt, id: k?.id ?? ++nextId }; });
     const now = new Map(next.map(i => [i.id, i])), keep = i => i && now.get(i.id) || null;
     selected = new Set([...selected].map(keep).filter(Boolean)); cursor = keep(cursor); anchor = keep(anchor);
     const top = $('list')?.scrollTop || 0, focused = document.activeElement?.id === 'list';
-    folder = { is: 'ready', listedAt, items: next }; shown = null;
+    folder = { is: 'ready', keptOnly, listedAt, items: next }; shown = null;
     drawMain(); drawPanel();
     if ($('list')) { $('list').scrollTop = top; if (focused) $('list').focus({ focusVisible: false }); }
   } catch (trouble) {
@@ -241,7 +314,7 @@ function drawMain() {
   const list = rows();
   if (!list.length) { m.innerHTML = query ? note('magnifying-glass', `Nothing here matches “${esc(query)}”`, 'Search looks in this folder only, not in the folders inside it.') : note('folder-open', 'This folder is empty', 'Copy files into it and they show here with their upload status.'); return; }
   const head = (key, text, more = '') => { const on = sort[0] === key; return `<button data-sort="${key}" aria-label="Sort by ${text}${on ? `, now ${sort[1] ? 'descending' : 'ascending'}` : ''}" class="${more} rounded text-left hover:text-ink ${on ? 'text-ink' : ''}">${text}${on ? icon(sort[1] ? 'caret-down' : 'caret-up', 'ml-1 text-[10px]') : ''}</button>`; };
-  m.innerHTML = `<div class="cols h-10 shrink-0 border-b border-line px-6 text-xs text-mute">${head('name', 'Name')}${head('status', 'Upload')}${head('size', 'Size', 'c-size')}${head('modified', 'Modified', 'c-date')}<span></span></div>
+  m.innerHTML = `${folder.keptOnly ? `<p role="status" class="flex shrink-0 gap-2.5 border-b border-line bg-raised px-6 py-2.5 text-warn">${icon('cloud-slash', 'mt-px text-lg')}<span>${name} can’t be reached, so this shows only what is kept on this PC. You can open and edit these files.</span></p>` : ''}<div class="cols h-10 shrink-0 border-b border-line px-6 text-xs text-mute">${head('name', 'Name')}${head('status', 'Upload')}${head('storage', 'Storage', 'c-keep')}${head('size', 'Size', 'c-size')}${head('modified', 'Modified', 'c-date')}<span></span></div>
     <div id="list" tabindex="0" role="listbox" aria-multiselectable="true" aria-label="${esc(place.path ? base(place.path) : driveNow()?.label)}" class="group min-h-0 flex-1 overflow-auto px-3 outline-none"><div id="rows" class="relative" style="height:${list.length * ROW + PAD * 2}px"></div></div>`;
   const l = $('list');
   l.onscroll = drawRows; l.onkeydown = listKeys;
@@ -284,14 +357,14 @@ function drawRows() {
   const all = rows(), from = Math.max(0, Math.floor(l.scrollTop / ROW) - 5), to = Math.min(all.length, from + Math.ceil(l.clientHeight / ROW) + 11);
   $('rows').innerHTML = all.slice(from, to).map((i, n) => `<div id="row-${i.id}" data-id="${i.id}" role="option" aria-selected="${selected.has(i)}" aria-posinset="${from + n + 1}" aria-setsize="${all.length}" style="top:${(from + n) * ROW + PAD}px;height:${ROW - 2}px" class="${rowClass(i)}">
       <span class="flex min-w-0 items-center gap-2.5"><button data-pick tabindex="-1" aria-label="Select ${esc(i.name)}" class="grid size-7 shrink-0 place-items-center text-2xl">${pick(i)}</button>${renaming?.id === i.id ? '<span data-rename class="min-w-0 flex-1"></span>' : `<span class="truncate" title="${esc(i.name)}">${esc(i.name)}</span>`}</span>
-      <span data-up class="min-w-0">${cell(i)}</span><span class="c-size text-mute tabular-nums">${i.dir ? '' : size(i.size)}</span><span class="c-date text-mute">${day(i.modified)}</span><button data-more tabindex="-1" aria-label="Actions for ${esc(i.name)}" class="grid size-7 place-items-center rounded-md text-lg text-mute opacity-0 group-hover/row:opacity-100 group-aria-selected/row:opacity-100 hover:bg-line hover:text-ink">${icon('dots-three')}</button></div>`).join('');
+      <span data-up class="min-w-0">${cell(i)}</span><span data-keep class="c-keep min-w-0">${storageCell(i)}</span><span class="c-size text-mute tabular-nums">${i.dir ? '' : size(i.size)}</span><span class="c-date text-mute">${day(i.modified)}</span><button data-more tabindex="-1" aria-label="Actions for ${esc(i.name)}" class="grid size-7 place-items-center rounded-md text-lg text-mute opacity-0 group-hover/row:opacity-100 group-aria-selected/row:opacity-100 hover:bg-line hover:text-ink">${icon('dots-three')}</button></div>`).join('');
   keepRenaming();
   markCursor();
 }
 function drawCells() {
   if (!$('list')) return;
   const by = new Map(rows().map(i => [String(i.id), i]));
-  for (const e of $('rows').children) { const i = by.get(e.dataset.id), up = e.querySelector('[data-up]'), html = i && cell(i); if (i && up.dataset.now !== html) { up.innerHTML = html; up.dataset.now = html; } }
+  for (const e of $('rows').children) { const i = by.get(e.dataset.id); if (i) for (const [at, html] of [['[data-up]', cell(i)], ['[data-keep]', storageCell(i)]]) { const c = e.querySelector(at); if (c.dataset.now !== html) { c.innerHTML = html; c.dataset.now = html; } } }
 }
 function reveal(i) {
   const l = $('list'), n = rows().indexOf(i);
@@ -476,6 +549,7 @@ function drawPanel() {
     ${one || !items.length ? `<div class="relative flex gap-2 px-5 pb-5">${busy && (busy.percent !== null || busy.saving) ? '<button class="btn flex-1" data-act="stop">Stop</button>' : one ? openButton(one) : '<button class="btn btn-main flex-1" data-act="open">Open</button>'}<button class="btn flex-1" data-act="terminal">Open in Terminal</button></div>` : ''}
     ${items.length ? `<div class="flex gap-2 px-5 pb-5 ${one ? '-mt-3' : ''}"><button class="btn flex-1" data-act="save" ${busy ? 'disabled' : ''}>Download</button>${one ? `<button class="btn flex-1" data-act="rename" ${busy ? 'disabled' : ''}>Rename</button>` : ''}<button class="btn flex-1 text-bad" data-act="delete" ${busy ? 'disabled' : ''}>Delete</button></div>` : ''}
     <section class="border-t border-line p-5" aria-label="Upload status">${statusBox(items)}</section>
+    ${items.length ? `<section class="border-t border-line p-5">${policyBox(items)}</section>` : ''}
     ${one ? `<dl class="border-t border-line p-5"><dt class="text-xs text-mute">Modified</dt><dd>${one.modified ? new Date(one.modified).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : 'Unknown'}</dd></dl>` : items.length ? '' : '<p class="border-t border-line p-5 text-mute">Click a file or folder to see its details. Double-click to open it.</p>'}`;
   if (p.dataset.now === html) return;
   const focused = p.contains(document.activeElement) && (document.activeElement.dataset.act || 'open');
@@ -485,6 +559,7 @@ function drawPanel() {
 $('panel').onclick = e => {
   const act = e.target.closest('[data-act]')?.dataset.act, i = [...selected][0];
   const path = i ? pathOf(i) : place.path, what = i?.name || base(place.path) || driveNow()?.label || 'The drive';
+  if (act?.startsWith('policy-')) return choosePolicy([...selected], act.slice(7));
   if (act === 'save') return save([...selected]);
   if (act === 'delete') return askDelete([...selected]);
   if (act === 'rename') return startRenaming(i);
@@ -508,24 +583,38 @@ function showActions(i, x, y) {
   const code = hasCode && !busy && ['code', 'Open with VS Code', '', () => open(i || { name: '', dir: true }, 'code', what)];
   const keep = items => [['download-simple', 'Download to Desktop', 'Ctrl+D', () => save(items)], ['folder-simple', 'Download to…', '', () => save(items, true)]];
   const bin = items => ['trash', 'Delete', 'Del', () => askDelete(items)];
+  const policy = items => ['hard-drives', 'Policy', '', () => togglePolicies(items), 'policy'];
   const change = i && !busy && [...keep([i]), ['pencil-simple', 'Rename', 'F2', () => startRenaming(i)], bin([i])];
-  const groups = several ? [[...keep(several), bin(several)]] : !i ? [[files('Open'), terminal, code], [['arrow-clockwise', 'Refresh', 'F5', refresh]]]
-    : i.dir ? [[['folder', 'Open in SKDrive', 'Enter', () => open(i)], files('Open'), terminal, code], change || []]
-      : [busy ? [stop] : [['arrow-square-out', 'Open', 'Enter', () => open(i)], ['app-window', 'Open with…', '', () => open(i, 'chooser')], code], [files('Show Folder'), terminal], change || []];
+  const groups = several ? [[policy(several)], [...keep(several), bin(several)]] : !i ? [[files('Open'), terminal, code], [['arrow-clockwise', 'Refresh', 'F5', refresh]]]
+    : i.dir ? [[['folder', 'Open in SKDrive', 'Enter', () => open(i)], files('Open'), terminal, code], [policy([i])], change || []]
+      : [busy ? [stop] : [['arrow-square-out', 'Open', 'Enter', () => open(i)], ['app-window', 'Open with…', '', () => open(i, 'chooser')], code], [files('Show Folder'), terminal], [policy([i])], change || []];
   actions = groups.flat().filter(Boolean);
   const m = $('menu');
-  m.innerHTML = groups.filter(g => g.length).map(g => g.filter(Boolean).map(a => `<button role="menuitem" tabindex="-1" class="menu-item" data-n="${actions.indexOf(a)}">${icon(a[0], 'text-lg text-mute')}<span class="flex-1 truncate">${a[1]}</span>${a[2] && `<kbd class="font-sans text-xs text-mute">${a[2]}</kbd>`}</button>`).join('')).join('<div role="separator" class="mx-2 my-1 h-px bg-line"></div>');
+  m.innerHTML = groups.filter(g => g.length).map(g => g.filter(Boolean).map(a => `<button role="menuitem" tabindex="-1" class="menu-item" data-n="${actions.indexOf(a)}" ${a[4] ? 'data-policy aria-expanded="false"' : ''}>${icon(a[0], 'text-lg text-mute')}<span class="flex-1 truncate">${a[1]}</span>${a[2] && `<kbd class="font-sans text-xs text-mute">${a[2]}</kbd>`}${a[4] ? icon('caret-down', 'text-mute') : ''}</button>${a[4] ? '<div data-policies class="hidden"></div>' : ''}`).join('')).join('<div role="separator" class="mx-2 my-1 h-px bg-line"></div>');
   m.setAttribute('aria-label', `Actions for ${several ? plural(several.length, 'item') : what}`);
   m.classList.remove('hidden');
-  m.style.left = `${Math.max(8, Math.min(x, innerWidth - m.offsetWidth - 8))}px`; m.style.top = `${Math.max(8, Math.min(y, innerHeight - m.offsetHeight - 8))}px`;
+  m.style.left = `${Math.max(8, Math.min(x, innerWidth - m.offsetWidth - 8))}px`; m.style.top = `${y}px`; fitMenu();
   m.querySelector('button').focus({ focusVisible: false });
 }
+const fitMenu = () => { const m = $('menu'); m.style.top = `${Math.max(8, Math.min(parseFloat(m.style.top), innerHeight - m.offsetHeight - 8))}px`; };
+let policyFor = []; // the items the open list of policies is for
+/** The policies open inside the menu, under Policy, with a tick on the current one. */
+function togglePolicies(items) {
+  const m = $('menu'), box = m.querySelector('[data-policies]'), on = box.classList.contains('hidden'), now = sharedPolicy(items);
+  policyFor = items;
+  box.innerHTML = on ? POLICIES.map(([id, pic, name]) => `<button role="menuitemradio" aria-checked="${now === id}" tabindex="-1" class="menu-item pl-9" data-choose="${id}">${icon(pic, 'text-lg text-mute')}<span class="min-w-0 flex-1"><span class="block truncate">${name}</span>${id === 'cloud' ? '<span data-cost class="block text-xs text-mute empty:hidden"></span>' : ''}</span>${now === id ? icon('check', 'text-accent') : ''}</button>`).join('') : '';
+  box.classList.toggle('hidden', !on);
+  m.querySelector('[data-policy]').setAttribute('aria-expanded', on);
+  if (on) { fillCost(); (box.querySelector('[aria-checked=true]') || box.firstChild).focus({ focusVisible: false }); }
+  fitMenu();
+}
+function fillCost() { const c = $('menu').querySelector('[data-cost]'); if (c) { c.textContent = costOf(policyFor); fitMenu(); } }
 function hideActions(refocus) {
   if (!actions) return;
   actions = null; $('menu').classList.add('hidden'); $('menu').innerHTML = '';
   if (refocus) $('list')?.focus({ focusVisible: false });
 }
-$('menu').onclick = e => { const b = e.target.closest('button'), run = b && actions?.[b.dataset.n]?.[3]; if (run) { hideActions(true); run(); } };
+$('menu').onclick = e => { const b = e.target.closest('button'), id = b?.dataset.choose; if (id) { hideActions(true); return choosePolicy(policyFor, id); } if (b?.dataset.policy !== undefined) return actions[b.dataset.n][3](); const run = b && actions?.[b.dataset.n]?.[3]; if (run) { hideActions(true); run(); } };
 $('menu').onkeydown = e => {
   const all = [...$('menu').querySelectorAll('button')], at = all.indexOf(document.activeElement);
   const to = { ArrowDown: (at + 1) % all.length, ArrowUp: (at - 1 + all.length) % all.length, Home: 0, End: all.length - 1 }[e.key];
@@ -673,13 +762,34 @@ function backgroundSwitch() {
   return `<div class="mt-6 flex items-center gap-3"><div class="mr-auto"><label for="background" class="font-medium">Start at sign-in and run in the background</label><p id="background-about" class="text-mute">${about}</p><p class="text-mute">Turning this off doesn’t stop your drives. They still start and upload</p></div>
     <input type="checkbox" role="switch" id="background" aria-describedby="background-about" ${on ? 'checked' : ''} ${installed ? '' : 'disabled'} class="relative h-6 w-11 shrink-0 appearance-none rounded-full border border-line bg-raised transition-colors before:absolute before:top-0.5 before:left-0.5 before:size-4.5 before:rounded-full before:bg-mute before:transition-transform checked:bg-accent checked:before:translate-x-5 checked:before:bg-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-50"></div>`;
 }
+function policyChoice() {
+  const p = picture.place, off = !p || picture.link !== 'on';
+  const about = off ? 'Can’t be shown while the background program is off' : 'For files you copy in. A folder’s own policy wins';
+  const kept = off ? '' : !p.folder ? 'Nothing is kept yet' : !p.available ? `The drive that holds them isn’t connected: ${esc(p.folder)}` : `${size(p.held)} in ${esc(p.folder)}${p.strays ? `. ${plural(p.strays, 'file')} there ${p.strays === 1 ? 'isn’t' : 'aren’t'} from Google and won’t be uploaded` : ''}`;
+  return `<div class="mt-6 flex flex-wrap items-center gap-3"><div class="mr-auto"><label for="new-files" class="font-medium">Policy for new files</label><p class="text-mute">${about}</p></div>
+    <select id="new-files" ${off ? 'disabled' : ''} class="w-56 rounded-lg border border-line bg-raised px-3 py-2 hover:bg-hover disabled:opacity-50">${POLICIES.map(([id, , name]) => `<option value="${id}" ${p?.new_files === id ? 'selected' : ''}>${name}</option>`).join('')}</select></div>
+    ${off ? '' : `<div class="mt-6 flex items-center gap-3"><div class="mr-auto min-w-0"><p class="font-medium">Kept files</p><p class="break-words ${p.available ? 'text-mute' : 'text-warn'}">${kept}</p></div>${p.folder && p.available ? '<button id="open-kept" class="btn shrink-0">Open folder</button>' : ''}</div>`}`;
+}
+function drawPolicyChoice() {
+  const box = $('policy-choice'), html = policyChoice();
+  if (!box || box.dataset.now === html) return;
+  const held = box.contains(document.activeElement) && document.activeElement.id;
+  box.innerHTML = html; box.dataset.now = html;
+  $('new-files').onchange = async e => {
+    try { await invoke('choose_for_new_files', { policy: e.target.value }); toast(`New files: ${policyOf(e.target.value)[2]}`); }
+    catch (t) { toast(troubleText(t, 'The policy', 'couldn’t be changed')); delete box.dataset.now; drawPolicyChoice(); }
+  };
+  if ($('open-kept')) $('open-kept').onclick = () => invoke('open_kept_folder', { chosen: localStorage.getItem('files-app') }).catch(t => toast(troubleText(t, 'The kept folder')));
+  if (held) $(held)?.focus({ focusVisible: false });
+}
 function drawSettings() {
   const now = window.theme.get();
   $('main').innerHTML = `<div class="min-h-0 flex-1 overflow-auto px-6 py-6"><div class="mx-auto max-w-xl">
     <div role="radiogroup" aria-labelledby="theme-label" class="flex flex-wrap items-center gap-3"><span id="theme-label" class="mr-auto font-medium">Appearance</span><div class="flex rounded-lg border border-line bg-raised p-0.5">${[['system', 'System'], ['light', 'Light'], ['dark', 'Dark']].map(([v, t]) => `<label class="rounded-md px-3 py-1.5 text-mute has-checked:bg-sel has-checked:text-ink has-focus-visible:outline-2 has-focus-visible:outline-accent"><input type="radio" name="theme" value="${v}" ${now === v ? 'checked' : ''} class="sr-only">${t}</label>`).join('')}</div></div>
-    ${appChoice('files', 'File explorer', 'Used by Open, for folders')}${appChoice('terminal', 'Terminal', 'Used by Open in Terminal')}${backgroundSwitch()}
+    ${appChoice('files', 'File explorer', 'Used by Open, for folders')}${appChoice('terminal', 'Terminal', 'Used by Open in Terminal')}<div id="policy-choice"></div>${backgroundSwitch()}
     ${problems.length ? `<h2 class="mt-9 text-[15px] font-semibold">Drives SKDrive can’t use</h2><ul class="mt-2 space-y-2">${problems.map(p => `<li><span class="block font-medium">${esc(p.service)}</span><span class="text-mute">${esc(p.reason)}</span></li>`).join('')}</ul>` : ''}</div></div>`;
   $('main').querySelectorAll('[name=theme]').forEach(r => r.onchange = () => window.theme.set(r.value));
+  drawPolicyChoice();
   $('background').onchange = e => setBackground(e.target.checked);
   $('main').querySelectorAll('[data-app]').forEach(s => s.onchange = () => localStorage.setItem(`${s.dataset.app}-app`, s.value));
 }
@@ -695,12 +805,18 @@ $('panel').onkeydown = e => {
 };
 addEventListener('mousedown', e => { if (menuFor && !e.target.closest('[data-menu]')) showMenu(false); });
 
-function toast(text) {
+/** `undo` puts back what the message is about. */
+function toast(text, undo) {
   const e = document.createElement('div');
   e.className = 'pointer-events-auto max-w-full rounded-lg border border-line bg-raised px-4 py-2.5 break-words shadow-lg shadow-black/25';
-  e.textContent = text; $('toasts').append(e);
+  e.textContent = text;
+  if (undo) {
+    const b = Object.assign(document.createElement('button'), { className: 'ml-3 font-semibold text-accent hover:underline', textContent: 'Undo', onclick: () => { e.remove(); undo(); } });
+    e.append(b);
+  }
+  $('toasts').append(e);
   while ($('toasts').children.length > 2) $('toasts').firstChild.remove();
-  setTimeout(() => e.remove(), 6000);
+  setTimeout(() => e.remove(), undo ? 10000 : 6000);
 }
 
 /* ---------- wiring ---------- */
@@ -743,7 +859,7 @@ let drawing = false;
 function uploadsChanged() {
   if (drawing) return;
   drawing = true;
-  requestAnimationFrame(() => { drawing = false; drawTray(); drawLists(); drawCells(); drawPanel(); });
+  requestAnimationFrame(() => { drawing = false; drawTray(); drawLists(); drawCells(); drawPanel(); drawPolicyChoice(); });
 }
 await listen('link', ({ payload: p }) => {
   if (p.is === 'lost') picture.lost(p.why);

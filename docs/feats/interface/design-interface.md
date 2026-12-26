@@ -3,7 +3,7 @@
 **Status:** Approved by the maintainer on 25 December 2026, with its prototype. It comes from
 their mockups of the same day. The prototype uses sample data, and the window itself has
 been tried only in a sandbox with local folders. Layout, browsing, the upload column, the details
-panel and Transfers are built. The storage column, the right-click menu and the file actions are not.
+panel, Transfers, the right-click menu, the file actions and the storage choices are built.
 
 A clickable [prototype](prototype/index.html) shows it with sample data. It needs the internet to
 load Tailwind CSS and its icons. It changes no real files, and where it differs from this document, this
@@ -109,7 +109,7 @@ SKDrive exists: without it, a file still waiting on this PC looks the same as on
   Unknown if anything inside is, and Nothing waiting otherwise.
 - Only files that still need care stand out in colour. On Google and Nothing waiting
   are quiet.
-- The storage column never stands in for the upload state. "Always on system" says where a file
+- The storage column never stands in for the upload state. "Always on PC" says where a file
   is kept, not that Google has it.
 
 ## Details panel
@@ -164,17 +164,14 @@ background**. It is on after installing.
 
 ## Right-click menu
 
-Built so far, on 26 December 2026: every way to open, Download, Rename and Delete. Policy joins the menu when it
-is built.
-
 | Right-click on | Menu |
 | --- | --- |
 | A folder | Open in SKDrive (Enter), Open in the file explorer, Open in Terminal, Open with VS Code |
 | A file | Open (Enter), Open with…, Open with VS Code, then the folder it is in: Show Folder in the file explorer, Open in Terminal |
-| Several selected items | Download to Desktop, Download to…, Delete |
+| Several selected items | Policy, Download to Desktop, Download to…, Delete |
 | Empty space | The open folder: Open in the file explorer, Open in Terminal, Open with VS Code, Refresh (F5) |
 
-The menus for a file and for a folder end with Download to Desktop, Download to…, Rename and Delete.
+The menus for a file and for a folder end with Policy, Download to Desktop, Download to…, Rename and Delete.
 
 The file explorer is named, such as Open in Files. While a file is downloading to be opened, its menu offers only
 Stop downloading and the choices for its folder. Showing a file's folder does not select the file there yet.
@@ -188,7 +185,7 @@ button at the end of each row opens the same menu.
 | Open with… | Shows the system's app chooser for one file. A file that is not on this PC downloads first. |
 | Open with VS Code | Opens the file or folder. Shown only when VS Code is installed. A file that is not on this PC downloads first, and saving it starts an upload. |
 | Open with Files | Opens a folder in the file explorer chosen in Settings, or opens the folder a file is in with that file selected. The menu shows the file explorer's name, such as Files on GNOME, or "File Explorer" when the name can't be read. Not available while the drive is disconnected. |
-| Policy | The choices below, with a tick on the current one. |
+| Policy | Opens the choices below inside the menu, with a tick on the current one. |
 | Rename (F2) | Edits the name in the list. Enter saves and Esc cancels. Refuses a name already used in that folder. |
 | Delete (Del) | Always asks first. |
 
@@ -229,9 +226,9 @@ says they lose the file too. When SKDrive can't tell whether a folder is shared,
 
 | In the menu | In the list | Meaning |
 | --- | --- | --- |
-| Keep on System Always | Always on system | Stays on this PC and opens without the internet |
-| Keep for 30 days on system | Keep for 30 days | Stays on this PC until it has not been opened for 30 days, then becomes Cloud only |
-| Cloud Only | Cloud only | Not kept on this PC, and downloads when opened |
+| Always on PC | Always on PC | Stays on this PC and opens without the internet |
+| Keep on PC for 30 days | Keep for 30 days | Stays on this PC until it has not been opened for 30 days, then becomes Cloud only |
+| Cloud only | Cloud only | Not kept on this PC, and downloads when opened |
 | Automatic | Automatic | SKDrive decides. This is how everything starts, until someone chooses |
 
 The mockups leave Automatic out. The maintainer decided on 25 December 2026 to keep it

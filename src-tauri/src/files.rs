@@ -43,6 +43,8 @@ pub enum Trouble {
     NoFolders,
     /// Downloads can't go into a cloud drive.
     InCloud,
+    /// The background program isn't running, and only it can do this.
+    NoBackground,
     Other(String),
 }
 

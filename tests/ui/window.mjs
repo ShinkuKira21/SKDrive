@@ -1,7 +1,8 @@
 // Drives the real SKDrive window on a hidden display, against a real rclone mount of throwaway
 // local folders. Nothing goes to the internet and no real drive is touched.
 //   cargo build -p skdrive --bins --examples && cargo build -p skdrive-engine --example link && node tests/ui/window.mjs [SCREENSHOT_FOLDER]
-// Needs rclone, FUSE, weston and WebKitWebDriver.
+// PART=storage checks the storage choices instead. The two parts can run side by side.
+// Needs rclone, FUSE, weston and WebKitWebDriver, and 21 GB free where temporary files go.
 import { spawn, execFileSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, statSync, copyFileSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -11,7 +12,7 @@ import assert from 'node:assert/strict';
 // Set BACKGROUND to the real background program to test against that instead of the stand-in.
 const shots = process.argv[2], port = 4400 + process.pid % 500, repo = resolve(import.meta.dirname, '../..'), box = mkdtempSync(join(tmpdir(), 'skd-'));
 const at = (...p) => join(box, ...p), sleep = ms => new Promise(r => setTimeout(r, ms));
-const running = [];
+const running = [], part = process.env.PART || 'window';
 const units = at('home/.config/systemd/user');
 for (const d of ['run', 'remote', 'Demo Drive', 'cache', 'bin', 'state', 'run/gdrive-demo', units.slice(box.length + 1)]) mkdirSync(at(d), { recursive: true, mode: 0o700 });
 const env = { ...process.env, HOME: at('home'), XDG_RUNTIME_DIR: at('run'), WAYLAND_DISPLAY: 'skd', GDK_BACKEND: 'wayland', TAURI_WEBVIEW_AUTOMATION: 'true', GTK_A11Y: 'none', NO_AT_BRIDGE: '1', LIBGL_ALWAYS_SOFTWARE: '1', WEBKIT_DISABLE_DMABUF_RENDERER: '1', PATH: `${at('bin')}:${process.env.PATH}` };
@@ -25,7 +26,7 @@ put('Documents/Notes.txt', 900); put('Documents/Letter & <b>bold.odt', 40e3); pu
 put('Report 2.pdf', 1.8e6); put('Report 10.pdf', 9e5); put('Budget.ods', 2e5); put('Film.mp4', 16e6); mkdirSync(at('remote/Empty folder'));
 mkdirSync(at('remote/Large folder')); for (let i = 1; i <= 10000; i++) writeFileSync(at('remote/Large folder', `Photo ${String(i).padStart(5, '0')}.jpg`), '');
 writeFileSync(at('conf'), '[t]\ntype = local\n');
-const mount = `"${at('Demo Drive')}" --cache-dir ${at('cache')}`;
+const mount = `"${at('Demo Drive')}" --cache-dir ${at('cache')} --config ${at('conf')}`;
 writeFileSync(join(units, 'gdrive-demo.service'), `[Service]\nExecStart=/usr/bin/rclone mount t:${at('remote')} ${mount}\n`);
 writeFileSync(join(units, 'gdrive-other.service'), `[Service]\nExecStart=/usr/bin/rclone mount t:${at('remote')} ${at('nowhere')} --cache-dir ${at('cache2')}\n`);
 writeFileSync(join(units, 'gdrive-broken.service'), '[Service]\nExecStart=/usr/bin/something else\n');
@@ -54,7 +55,7 @@ const js = (script, ...args) => wd('POST', `/session/${id}/execute/sync`, { scri
 const shot = async name => { if (!shots) return; mkdirSync(shots, { recursive: true }); writeFileSync(join(shots, `${name}.png`), Buffer.from(await wd('GET', `/session/${id}/screenshot`), 'base64')); };
 const row = name => js(`const r=[...document.querySelectorAll('#rows>div')].find(r=>r.querySelector('[title]').title===arguments[0]); if(!r) return null; const b=r.getBoundingClientRect(); return {up:r.querySelector('[data-up]').innerText.trim(), x:Math.round(b.left+140), y:Math.round(b.top+20), on:r.getAttribute('aria-selected')}`, name);
 const main = () => js(`return document.getElementById('main').innerText`), panel = () => js(`return document.getElementById('panel').innerText`), tray = () => js(`return document.getElementById('tray').innerText`), heading = () => js(`return document.querySelector('#crumb h1').innerText`);
-const names = () => js(`return [...document.querySelectorAll('#rows [title]')].map(e=>e.title)`);
+const names = () => js(`return [...document.querySelectorAll('#rows>div>span:first-child [title]')].map(e=>e.title)`);
 const click = async (name, times = 1, key) => {
   const r = await until(`row ${name}`, () => row(name)), press = [{ type: 'pointerDown', button: 0 }, { type: 'pointerUp', button: 0 }];
   const wait = Array(times * 2 + 1).fill({ type: 'pause' });
@@ -83,7 +84,9 @@ for (const s of ['SIGINT', 'SIGTERM']) process.on(s, async () => { await tidy();
 setTimeout(async () => { console.log('FAIL  took too long'); await tidy(); process.exit(1); }, 150000).unref();
 
 const checks = [];
-const check = async (name, f) => { const t = Date.now(); try { await f(); console.log(`ok    ${name} (${((Date.now() - t) / 1000).toFixed(1)}s)`); } catch (e) { checks.push(name); console.log(`FAIL  ${name}: ${e.message}`); await shot(`failed-${checks.length}`).catch(() => {}); } };
+// The upload checks copy many files in. Keeping those as well would only get in their way.
+if (part === 'window') { mkdirSync(at('home/.local/state/skdrive'), { recursive: true }); writeFileSync(at('home/.local/state/skdrive/choices.json'), '{"new_files":"auto"}'); }
+const check = async (name, f, of = 'window') => { if (of !== part) return; const t = Date.now(); try { await f(); console.log(`ok    ${name} (${((Date.now() - t) / 1000).toFixed(1)}s)`); } catch (e) { checks.push(name); console.log(`FAIL  ${name}: ${e.message}`); await shot(`failed-${checks.length}`).catch(() => {}); } };
 
 try {
   start('weston', ['--backend=headless', '--renderer=pixman', '--socket=skd', '--width=1400', '--height=900', '--idle-time=0']);
@@ -114,6 +117,53 @@ try {
     await away(); assert.match(await heading(), /demo/i);
   });
   let bg = background();
+  const kept = (...p) => at('SKDrive Kept', 'Demo Drive', ...p), stored = name => js(`return [...document.querySelectorAll('#rows>div')].find(r=>r.querySelector('[title]').title===arguments[0])?.querySelector('[data-keep]').innerText.trim()`, name);
+  const store = (name, text, ms) => until(`${name} is stored as ${text}`, async () => { const s = await stored(name); return text instanceof RegExp ? text.test(s) : s === text; }, ms);
+  const said = () => js(`return document.getElementById('toasts').innerText`), menu = () => js(`return document.getElementById('menu').innerText`);
+  const menuOn = name => js(`[...document.querySelectorAll('#rows>div')].find(r=>r.querySelector('[title]').title===arguments[0]).querySelector('[data-more]').click()`, name);
+  await check('Policy in the right-click menu keeps a file, ticks it, and can be undone', async () => {
+    await store('Report 2.pdf', 'Automatic'); await menuOn('Report 2.pdf'); await press('#menu [data-policy]');
+    await says('the choices', menu, /Always on PC[\s\S]*Keep on PC for 30 Days[\s\S]*Automatic[\s\S]*Cloud only[\s\S]*1\.8 MB to download again/i); await shot('p1-menu');
+    assert.equal(await js(`return document.querySelector('#menu [aria-checked=true]').dataset.choose`), 'auto');
+    await press('#menu [data-choose=keep]'); await says('the message', said, /Report 2.pdf: Always on PC/); await store('Report 2.pdf', 'Always on PC'); await shot('p2-kept');
+    assert(readFileSync(kept('Report 2.pdf')).equals(readFileSync(at('remote/Report 2.pdf'))));
+    await click('Report 2.pdf'); await until('the panel has it', () => js(`return document.querySelector('#panel [data-act=policy-keep]')?.getAttribute('aria-checked') === 'true'`));
+    await js(`[...document.querySelectorAll('#toasts button')].at(-1).click()`); await store('Report 2.pdf', 'Automatic'); await until('the copy goes', () => !existsSync(kept('Report 2.pdf'))); assert(existsSync(at('remote/Report 2.pdf')));
+  }, 'storage');
+  await check('a folder’s choice covers its files, one inside it can differ, and several can be chosen at once', async () => {
+    await click('Documents'); await says('the panel', panel, /Where to keep[\s\S]*Always on PC[\s\S]*Cloud only/); await until('the cost', async () => /41 KB to download again/.test(await panel())); await press('#panel [data-act=policy-keep]');
+    await store('Documents', 'Always on PC'); await until('the copies', () => existsSync(kept('Documents/Notes.txt')) && existsSync(kept('Documents/Letter & <b>bold.odt')));
+    await click('Documents', 2); await store('Notes.txt', 'Always on PC'); await click('Notes.txt'); await says('where it comes from', panel, /Follows the folder Documents/); await shot('p3-folder');
+    await press('#panel [data-act=policy-cloud]'); await store('Notes.txt', 'Cloud only'); await until('its copy goes', () => !existsSync(kept('Documents/Notes.txt'))); assert(existsSync(kept('Documents/Letter & <b>bold.odt')));
+    await press('#up'); await click('Budget.ods'); await click('Report 10.pdf', 1, KEY.ctrl); await menuOn('Report 10.pdf'); await press('#menu [data-policy]'); await shot('p4-several'); await press('#menu [data-choose=thirty]');
+    await says('the message', said, /2 items: Keep on PC for 30 days/); await store('Budget.ods', 'Keep for 30 days'); await store('Report 10.pdf', 'Keep for 30 days');
+  }, 'storage');
+  await check('a copied file gets the policy for new files, and Cloud only waits for its upload', async () => {
+    writeFileSync(at('source.zip'), Buffer.alloc(18e6, 1)); copyFileSync(at('source.zip'), at('Demo Drive/New.zip'));
+    await store('New.zip', 'Kept after upload'); await menuOn('New.zip'); await press('#menu [data-policy]'); await press('#menu [data-choose=cloud]'); await store('New.zip', 'Cloud only after upload'); await shot('p5-after-upload');
+    await upload('New.zip', 'On Google', 30000); await store('New.zip', 'Cloud only'); assert.equal(statSync(at('remote/New.zip')).size, 18e6); assert(!existsSync(kept('New.zip')));
+    copyFileSync(at('source.zip'), at('Demo Drive/New 2.zip')); await store('New 2.zip', 'Always on PC', 40000); assert(readFileSync(kept('New 2.zip')).equals(readFileSync(at('source.zip'))));
+  }, 'storage');
+  await check('Settings sets the policy for new files, and shows what is kept', async () => {
+    await press('#nav-settings'); await says('the settings', main, /Policy for new files[\s\S]*Kept files[\s\S]*SKDrive Kept/); assert.equal(await js(`return document.getElementById('new-files').value`), 'keep'); await shot('p6-settings');
+    await js(`const s = document.getElementById('new-files'); s.value = 'auto'; s.dispatchEvent(new Event('change'))`); await says('the message', said, /New files: Automatic/); await until('it is saved', () => JSON.parse(readFileSync(at('home/.local/state/skdrive/choices.json'))).new_files === 'auto');
+    await press('#open-kept'); await until('the folder opens', () => opened().includes('SKDrive Kept')); await press('#back');
+  }, 'storage');
+  await check('a kept file opens from its copy, a rename keeps its choice, and an edit reaches Google', async () => {
+    await click('Report 10.pdf', 2); await until('the copy opens', () => opened().includes(kept('Report 10.pdf')));
+    await click('Report 10.pdf'); await press('#panel [data-act=rename]'); await js(`const b = document.querySelector('#rows input'); b.value = 'Renamed.pdf'; b.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))`);
+    await store('Renamed.pdf', 'Keep for 30 days', 20000); assert(existsSync(kept('Renamed.pdf')) && !existsSync(kept('Report 10.pdf')));
+    writeFileSync(kept('Renamed.pdf'), 'edited'); await until('Google has the edit', () => readFileSync(at('remote/Renamed.pdf'), 'utf8') === 'edited', 25000);
+  }, 'storage');
+  await check('without the background program nothing is claimed or changed', async () => {
+    await end(bg); await store('Renamed.pdf', 'Unknown', 11000); await click('Budget.ods'); await says('the panel', panel, /Storage choices can’t be shown or changed/);
+    await menuOn('Budget.ods'); await press('#menu [data-policy]'); await press('#menu [data-choose=cloud]'); await says('why', said, /isn’t running. Nothing was changed/); assert(existsSync(kept('Budget.ods'))); bg = background(); await store('Budget.ods', 'Keep for 30 days');
+  }, 'storage');
+  await check('with the drive gone, kept files are still listed and open', async () => {
+    await end(mountedBy); execFileSync('fusermount3', ['-uz', at('Demo Drive')]); await says('the banner', main, /can’t be reached, so this shows only what is kept/, 20000);
+    assert.deepEqual((await names()).sort(), ['Budget.ods', 'Documents', 'New 2.zip', 'Renamed.pdf']); await shot('p7-offline'); writeFileSync(at('opened'), ''); await click('Renamed.pdf', 2); await until('it opens', () => opened().includes(kept('Renamed.pdf')));
+    mountedBy = await rclone(); await until('everything is back', async () => (await names()).includes('Film.mp4'), 20000);
+  }, 'storage');
   await check('the states arrive by themselves, and a file with no record says Nothing waiting', async () => {
     await upload('Film.mp4', 'Nothing waiting'); assert.match(await tray(), /^Idle\n+No uploads waiting/); assert.equal(await js(`return document.getElementById('status').dataset.busy`), 'false');
     await click('Report 2.pdf'); await says('the advice', panel, /check it on Google before deleting/); await shot('2-browsing');
@@ -213,7 +263,7 @@ try {
     const right = async (x, y) => wd('POST', `/session/${id}/actions`, { actions: [{ type: 'pointer', id: 'm', parameters: { pointerType: 'mouse' }, actions: [{ type: 'pointerMove', x, y, duration: 0 }, { type: 'pointerDown', button: 2 }, { type: 'pointerUp', button: 2 }] }] });
     const on = async name => { const r = await until(name, () => row(name)); await right(r.x, r.y); }, pick = name => js(`[...document.querySelectorAll('#menu [role=menuitem]')].find(e => e.querySelector('span').innerText === arguments[0]).click()`, name);
     const gone = () => js(`return document.getElementById('menu').classList.contains('hidden')`), inside = () => js(`const b=document.getElementById('menu').getBoundingClientRect(); return b.left>=0&&b.top>=0&&b.right<=innerWidth&&b.bottom<=innerHeight`);
-    const change = ['Download to Desktop', 'Download to…', 'Rename', 'Delete'];
+    const change = ['Policy', 'Download to Desktop', 'Download to…', 'Rename', 'Delete'];
     await click('Budget.ods'); await on('Documents'); assert.deepEqual(await items(), ['Open in SKDrive', 'Open in Test Files', 'Open in Terminal', 'Open with VS Code', ...change]);
     assert.equal((await row('Documents')).on, 'true'); assert.equal((await row('Budget.ods')).on, 'false'); assert(await inside()); await shot('12-right-click');
     await pick('Open in Terminal'); await until('the terminal', () => last() === `default terminal|${at('Demo Drive/Documents')}|`); assert(await gone());
@@ -227,7 +277,7 @@ try {
     await click('Report 2.pdf'); await js(`document.getElementById('list').dispatchEvent(new KeyboardEvent('keydown', { key: 'ContextMenu', bubbles: true, cancelable: true }))`); assert.equal((await items())[0], 'Open'); await click('Documents'); assert(await gone(), 'clicking elsewhere closes it');
     await js(`document.querySelector('[data-more]').click()`); assert.equal((await items())[0], 'Open in SKDrive'); assert(await inside()); await type(KEY.esc);
     await right(970, 750); assert(await inside(), 'it fits in the corner'); await type(KEY.esc);
-    await click('Budget.ods'); await click('Report 2.pdf', 1, KEY.ctrl); await on('Budget.ods'); assert.deepEqual(await items(), ['Download to Desktop', 'Download to…', 'Delete']); assert.equal((await row('Report 2.pdf')).on, 'true', 'both stay selected'); await type(KEY.esc);
+    await click('Budget.ods'); await click('Report 2.pdf', 1, KEY.ctrl); await on('Budget.ods'); assert.deepEqual(await items(), ['Policy', 'Download to Desktop', 'Download to…', 'Delete']); assert.equal((await row('Report 2.pdf')).on, 'true', 'both stay selected'); await type(KEY.esc);
   });
   const clear = () => js(`document.getElementById('toasts').replaceChildren()`), key = (key, more = {}) => js(`document.getElementById('list').dispatchEvent(new KeyboardEvent('keydown', { key: arguments[0], bubbles: true, cancelable: true, ...arguments[1] }))`, key, more), same = (a, b) => assert(readFileSync(at(a)).equals(readFileSync(at(b))), `${a} differs from ${b}`);
   await check('Download copies files and folders whole, keeps what is there, and can be stopped', async () => {

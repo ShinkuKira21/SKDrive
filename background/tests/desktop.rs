@@ -145,6 +145,8 @@ impl World {
             .arg("mount").arg(format!("t:{at}/remote")).arg(p.join("mnt"))
             .arg("--cache-dir").arg(p.join("cache"))
             .args(["--vfs-cache-mode", "full", "--vfs-write-back", write_back])
+            // Google's changes reach a real mount within a minute. A local folder's would take five.
+            .args(["--dir-cache-time", "1s", "--attr-timeout", "100ms"])
             .spawn()
             .unwrap();
         let world = Self { app: None, rclone: Some(Stop(rclone)), seen, desktop, _bus: Stop(bus), address, dir };
@@ -451,4 +453,80 @@ fn a_choice_is_kept_through_a_kill_and_a_clash_is_announced() {
     choose(None);
     until("the copy to be cleared", 15, || (!kept.exists()).then_some(()));
     assert!(google.exists());
+}
+
+/// Every file's contents under a folder, whatever it is called.
+fn contents(folder: &std::path::Path) -> std::collections::HashSet<Vec<u8>> {
+    let (mut all, mut todo) = (std::collections::HashSet::new(), vec![folder.to_path_buf()]);
+    while let Some(dir) = todo.pop() {
+        for e in fs::read_dir(dir).into_iter().flatten().flatten() {
+            if e.path().is_dir() { todo.push(e.path()) } else { all.extend(fs::read(e.path())) }
+        }
+    }
+    all
+}
+
+#[test]
+#[ignore = "needs rclone, FUSE, dbus-daemon and 21 GB free where temporary files go"]
+fn killed_at_any_moment_it_loses_no_version_and_catches_up() {
+    const N: usize = 40;
+    let mut w = World::new("1s");
+    let root = w.dir.path().to_path_buf();
+    let (google, kept, sock) = (root.join("remote/d"), root.join("SKDrive Kept/mnt/d"), ask::socket_in(&root.join("run")));
+    let text = |who: &str, round: usize, n: usize| format!("{who} {round} {n} ").repeat(20_000).into_bytes();
+    fs::create_dir(&google).unwrap();
+    for n in 0..N {
+        fs::write(google.join(format!("{n}.txt")), text("first", 0, n)).unwrap();
+    }
+    let choose = |policy| {
+        let q = Question::Choose { drive: "t".into(), items: vec![("d".into(), Some(policy))] };
+        until("the choice", 10, || ask::ask(&sock, &q).ok());
+    };
+    let mut edits: Vec<Vec<u8>> = vec![];
+    // The moments are spread evenly over what one pass takes, so each step gets interrupted.
+    for round in 0..14 {
+        w.start();
+        // Clearing is started in some rounds and taken back in the next.
+        choose(if round % 5 == 3 { Policy::Cloud } else { Policy::Keep });
+        sleep(Duration::from_millis(60 + round as u64 * 130));
+        w.app = None;
+        for n in (round..N).step_by(9) {
+            let copy = kept.join(format!("{n}.txt"));
+            // What a person writes over is theirs to lose. Every other edit has to survive.
+            let mut write = |at: &std::path::Path, new: Vec<u8>| {
+                let old = fs::read(at).unwrap_or_default();
+                edits.retain(|e| *e != old);
+                fs::write(at, &new).unwrap();
+                edits.push(new);
+            };
+            if copy.exists() {
+                write(&copy, text("here", round, n));
+            }
+            if n % 2 == 0 {
+                write(&google.join(format!("{n}.txt")), text("there", round, n));
+            }
+        }
+    }
+    assert!(edits.len() > 10, "only {} edits were made", edits.len());
+    w.start();
+    choose(Policy::Keep);
+    let mut told = Instant::now();
+    until("everything to match", 60, || {
+        let (there, here) = (contents(&google), contents(&kept));
+        if told.elapsed() > Duration::from_secs(10) {
+            told = Instant::now();
+            choose(Policy::Keep); // Compares now, instead of in up to 15 minutes.
+            eprintln!("{} on Google, {} kept, {} differ", there.len(), here.len(), there.symmetric_difference(&here).count());
+        }
+        (there == here && there.len() >= N).then_some(())
+    });
+    let there = contents(&google);
+    let lost: Vec<_> = edits.iter().filter(|e| !there.contains(*e)).map(|e| String::from_utf8_lossy(&e[..12]).into_owned()).collect();
+    assert!(lost.is_empty(), "{lost:?} of {}", edits.len());
+    for n in 0..N {
+        assert!(google.join(format!("{n}.txt")).exists());
+    }
+    choose(Policy::Cloud);
+    until("every copy to be cleared", 30, || contents(&kept).is_empty().then_some(()));
+    assert_eq!(contents(&google), there);
 }

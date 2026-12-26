@@ -62,3 +62,7 @@
 .ph-fill.ph-file-code::before { content: "\e914"; }
 .ph-fill.ph-file-text::before { content: "\e23a"; }
 .ph-fill.ph-google-drive-logo::before { content: "\e8f6"; }
+.ph.ph-hard-drives::before { content: "\e2a0"; }
+.ph.ph-calendar-blank::before { content: "\e10a"; }
+.ph.ph-circle::before { content: "\e18a"; }
+.ph-fill.ph-check-circle::before { content: "\e184"; }
