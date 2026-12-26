@@ -73,7 +73,15 @@ While this program runs, SKDrive's icon shows in the top bar, so it can be seen 
 - The window is started outside this service, so stopping or updating the service doesn't close it.
 - The icon has a black background, like GNOME's top bar. GNOME Shell 51 crashes, and ends the session, if a
   tray icon is see-through, so it must never be. Test any change to it in a separate hidden GNOME first.
-- The icon doesn't change with the uploads. The notifications and the window show those.
+- The icon is the logo's phoenix in a circle, and shows whether SKDrive is busy. Chosen by the maintainer on
+  26 December 2026, replacing an icon that never changed.
+
+  | Icon | When |
+  | --- | --- |
+  | Idle: gold phoenix on navy | SKDrive knows of no file still waiting |
+  | Uploading: navy phoenix on gold | Any file is waiting or uploading, also while its drive can't be checked |
+
+- The idle icon is not a promise that a file is on Google. Only the notifications and the window say that.
 - Without the extension or X11 there is no icon, and nothing else changes. SKDrive waits, and the icon
   appears when the extension is turned on.
 
