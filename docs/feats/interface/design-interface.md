@@ -41,8 +41,7 @@ and what the upload states mean belongs to [Upload status](../upload-status/desi
 ### Status button
 
 Asked for by the maintainer on 26 December 2026. It uses the phoenix from the
-[top bar icon](../upload-status/design-notifications.md#the-top-bar-icon), and it works in two ways the
-maintainer asked for:
+logo, and it works in two ways the maintainer asked for:
 
 - **Pointing at it** extends the slim box upwards. The phoenix shrinks into its heading, and below it are the lists:
   **Current**, with every file that is downloading, uploading or waiting and its progress bar, and **Completed**,
@@ -63,6 +62,10 @@ The phoenix is large, with the words under it. It gets smaller in a short window
 count in a narrow one. The gold is darker in the light theme, so it can be seen. Downloads are those of this window: opening a
 file that isn't on this PC, and Download. The top bar icon shows uploads only.
 
+The [top bar icon](../upload-status/design-notifications.md#the-top-bar-icon) has different phoenixes, on purpose. It is
+tiny, so it needs plain shapes. This button is large enough for the logo's. The maintainer chose to keep
+them apart on 26 December 2026.
+
 The window has a dark and a light theme, and follows the system setting. In a narrow window
 the sidebar shrinks to icons, and the details panel starts closed and opens over the list.
 
@@ -78,7 +81,8 @@ Chosen by the maintainer on 26 December 2026.
 
 - `src-tauri/install.sh` builds the window and adds it to the app menu for one user, with its icons.
   `--remove` undoes it.
-- The top bar has [its own icons](../upload-status/design-notifications.md#the-top-bar-icon), two gold phoenixes.
+- The top bar has [its own icons](../upload-status/design-notifications.md#the-top-bar-icon), two gold phoenixes
+  drawn for its tiny size. They are not the logo's phoenix.
 - The logo never carries a tick. In SKDrive a tick means a file is on Google, and the logo is always showing.
 - The pictures were drafted with the Juggernaut XL v9 image model, then redrawn as vector shapes.
 

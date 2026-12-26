@@ -81,7 +81,8 @@ While this program runs, SKDrive's icon shows in the top bar, so it can be seen 
 - The icon has a black background, like GNOME's top bar. GNOME Shell 51 crashes, and ends the session, if a
   tray icon is see-through, so it must never be. Test any change to it in a separate hidden GNOME first.
 - The icon is a plain gold phoenix that fills the space, with no circle, and shows whether SKDrive is busy.
-  Chosen by the maintainer on 26 December 2026, because the phoenix was hard to see inside a circle.
+  Chosen by the maintainer on 26 December 2026, because the logo's phoenix in a circle was hard to see
+  at this size. The [window's status button](../interface/design-interface.md#status-button) keeps the logo's phoenix.
 
   | Icon | When |
   | --- | --- |
