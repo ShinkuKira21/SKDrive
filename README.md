@@ -45,6 +45,7 @@ SKDrive is **in development**. It is being built for Arch Linux with GNOME first
 packaged installer or first-time setup yet.
 
 - Browse your mounted drives, with the upload state beside every file
+- See files added on Google's website or another device, even before the mounted folder shows them
 - Open files in their usual app, or a folder in your file manager, a terminal or VS Code
 - Download, rename and delete. Delete always asks first, and refuses a folder that is, or contains, a
   shortcut to a folder kept somewhere else
