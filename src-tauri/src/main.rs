@@ -13,7 +13,7 @@ use files::{Item, Trouble};
 use serde::{Deserialize, Serialize};
 use skdrive_engine::{
     ask::{self, Answer, Item as Choice, Question},
-    keep,
+    google, keep,
     link::{self, Lost, Message},
     mounts::{discover, is_connected, Folders, Mount, Problem},
     policy::Policy,
@@ -395,7 +395,10 @@ async fn delete_item(app: AppHandle, drive: String, path: String) -> Result<(), 
         let state = app.state::<App>();
         let _busy = Busy::new(&state);
         let mount = state.mount(&drive)?;
-        change::delete(&mount.path, &path, || is_connected(&mount.path))
+        change::delete(&mount.path, &path, || is_connected(&mount.path), || google::shortcut_in(&mount, &path))?;
+        // Without the background program, the next one finds the file gone and bins an unchanged copy.
+        let _ = ask(&Question::Deleted { drive, path });
+        Ok(())
     })
     .await
 }

@@ -39,6 +39,12 @@ pub enum Trouble {
     /// The new name is already used in that folder. Nothing was changed.
     NameTaken,
     BadName,
+    /// It is, or holds, a shortcut to a folder somewhere else. Deleting it would delete the real files.
+    Shortcut(String),
+    /// Google couldn't be asked about shortcuts, so nothing was deleted.
+    Unchecked(String),
+    /// Deleting a folder failed part-way.
+    Partly(String),
     /// The desktop couldn't show its list of folders.
     NoFolders,
     /// Downloads can't go into a cloud drive.

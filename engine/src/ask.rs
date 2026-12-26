@@ -29,6 +29,8 @@ pub enum Question {
     ForNewFiles { policy: Policy },
     /// SKDrive renamed something, so its choice and kept copy go with it.
     Renamed { drive: String, from: String, to: String },
+    /// SKDrive deleted something, so its choice and kept copy go too.
+    Deleted { drive: String, path: String },
     /// May the kept copy be opened, or has Google something newer?
     Open { drive: String, path: String },
 }

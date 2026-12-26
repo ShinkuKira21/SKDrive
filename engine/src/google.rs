@@ -99,6 +99,42 @@ pub fn look<'a>(mount: &Mount, paths: impl Iterator<Item = &'a String>, scratch:
     listed.into_iter().map(copy).collect()
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct Folder {
+    path: String,
+    #[serde(default, rename = "ID")]
+    id: String,
+}
+
+impl Folder {
+    /// For a shortcut, rclone gives the ID of what it points to, a tab, and its own.
+    fn is_shortcut(&self) -> bool {
+        self.id.contains('\t')
+    }
+}
+
+/// The first folder at or under `path` that is only a shortcut to a folder somewhere else. The mount
+/// shows one as an ordinary folder, so deleting what is in it would delete the real files.
+pub fn shortcut_in(mount: &Mount, path: &str) -> io::Result<Option<String>> {
+    let folders = |of: &str, more: &[&str]| -> io::Result<Vec<Folder>> {
+        let mut c = rclone(mount);
+        c.args(["lsjson", &inside(mount, of), "--dirs-only", "--no-modtime", "--no-mimetype"]).args(more);
+        Ok(serde_json::from_slice(&run(&mut c, || true)?)?)
+    };
+    let (parent, name) = path.rsplit_once('/').unwrap_or(("", path));
+    let itself = folders(parent, &[])?.into_iter().find(|f| f.path == name).ok_or_else(|| io::Error::other("Google doesn't list this folder yet"))?;
+    if itself.is_shortcut() {
+        return Ok(Some(path.into()));
+    }
+    Ok(folders(path, &["-R"])?.into_iter().find(Folder::is_shortcut).map(|f| format!("{path}/{}", f.path)))
+}
+
+fn inside(mount: &Mount, path: &str) -> String {
+    let gap = if path.is_empty() || mount.remote.ends_with([':', '/']) { "" } else { "/" };
+    format!("{}{gap}{path}", mount.remote)
+}
+
 /// Downloads files into `to`, keeping their folders.
 pub fn fetch<'a>(mount: &Mount, paths: impl Iterator<Item = &'a String>, to: &Path, scratch: &Path, keep_going: impl Fn() -> bool) -> io::Result<()> {
     write_list(scratch, paths)?;
@@ -111,8 +147,7 @@ pub fn fetch<'a>(mount: &Mount, paths: impl Iterator<Item = &'a String>, to: &Pa
 
 /// Uploads one file as `path`. Google keeps the old contents until all of the new ones have arrived.
 pub fn send(mount: &Mount, from: &Path, path: &str) -> io::Result<()> {
-    let gap = if mount.remote.ends_with([':', '/']) { "" } else { "/" };
     let mut c = rclone(mount);
-    c.arg("copyto").arg(from).arg(format!("{}{gap}{path}", mount.remote)).arg("--no-traverse");
+    c.arg("copyto").arg(from).arg(inside(mount, path)).arg("--no-traverse");
     run(&mut c, || true).map(drop)
 }

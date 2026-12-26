@@ -215,6 +215,11 @@ SKDrive's own list never downloads files.
 - rclone can't refuse to overwrite by itself, so SKDrive looks for the new name just before renaming.
 - SKDrive says something is renamed or deleted only after looking again to see that it is.
 - A folder's files are deleted one at a time, so each one goes into Google's Trash by itself.
+- **Folder shortcuts are never deleted here.** Google Drive lets a folder be only a shortcut to one kept somewhere else.
+  The mount shows it as an ordinary folder, and rclone's manual warns that deleting it through a mount deletes the real
+  files. So SKDrive asks Google first. If the folder is a shortcut, or holds one at any depth, or Google
+  can't be asked, nothing is deleted and the message says why. A shortcut to a file is safe: only the shortcut goes.
+- If deleting a folder stops part-way, the message says it was only partly deleted.
 - SKDrive can't tell whether a folder is shared: the mount doesn't say, and it doesn't read
   rclone's configuration. So the Delete question always says that other people may lose it too.
 

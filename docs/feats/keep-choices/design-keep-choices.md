@@ -137,6 +137,9 @@ opening a kept file in SKDrive checks it first, for 2 seconds at most.
 - Renaming, moving or deleting in SKDrive does the same to the kept copy and its choice. Renaming
   in the kept folder itself is not followed: the old name is downloaded again, and the new file is
   left alone and pointed out.
+- After a delete in SKDrive, the kept copy goes to this PC's bin even if it had an edit that wasn't sent, so that edit
+  can't put the file back on Google. If the background program is off at the time, an edited copy
+  is uploaded again when it starts, as in the table.
 
 ### The 30 days
 
@@ -233,6 +236,7 @@ On 26 December 2026:
 - A power cut. The background program was force-stopped at many moments instead.
 - A file deleted on Google itself. This was tested only with a local folder standing in for it.
 - Google Docs, Sheets and Slides in a kept folder.
+- The folder shortcut check with a real shortcut. It was tested with made-up answers in the form rclone's manual gives.
 - The 30 days on a real clock. The tests move the clock themselves.
 - How long a large kept folder takes to compare every 15 minutes, and whether Google limits it.
 

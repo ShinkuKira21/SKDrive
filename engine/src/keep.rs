@@ -433,6 +433,7 @@ impl Keeper {
                 vec![]
             })),
             Question::Renamed { drive, from, to } => done(self.renamed(&drive, &from, &to).map(|()| vec![])),
+            Question::Deleted { drive, path } => done(self.deleted(&drive, &path).map(|()| vec![])),
             Question::Open { drive, path } => Answer::Open { kept: self.for_opening(&drive, &path) },
         }
     }
@@ -461,6 +462,31 @@ impl Keeper {
                 b.mark = mark;
             }
         })
+    }
+
+    /// A person deleted it, so an edit that wasn't sent yet must not put it back on Google. The copy goes
+    /// to the bin, edits and all.
+    fn deleted(&self, drive: &str, path: &str) -> io::Result<()> {
+        let mounts = lock(&self.mounts).clone();
+        let root = lock(&self.saved).folder.clone().filter(|r| is_ready(r));
+        let folder = root.and_then(|r| Some(drive_folder(&r, mounts.iter().find(|m| m.id == drive)?, &mounts)));
+        // Forgotten first: a copy without a record is never sent anywhere.
+        self.change(|s| {
+            let Some(d) = s.drives.get_mut(drive) else { return };
+            d.choices.retain(|p, _| !is_in(p, path));
+            d.files.retain(|p, _| !is_in(p, path));
+            d.decided.retain(|p| !is_in(p, path));
+        })?;
+        if let Some(f) = lock(&self.progress).files.get_mut(drive) {
+            f.retain(|p, _| !is_in(p, path));
+        }
+        let Some(folder) = folder else { return Ok(()) };
+        let copy = folder.join(path);
+        if fs::symlink_metadata(&copy).is_ok() {
+            (self.bin)(&copy)?;
+            tidy(&copy, &folder);
+        }
+        Ok(())
     }
 
     /// The kept copy, unless Google has something newer that hasn't been fetched yet.

@@ -59,6 +59,9 @@ const troubleText = (t, what, failed = 'couldn’t be opened') => ({
   no_folders: 'The list of folders couldn’t be shown',
   name_taken: `That name is already used in this folder. ${what} wasn’t renamed`,
   bad_name: 'A name can’t be empty, contain a slash or be too long',
+  shortcut: `${what} wasn’t deleted. ${base(String(t?.detail || '')) === what ? 'It is' : `Inside it, ${base(String(t?.detail || ''))} is`} a shortcut to a folder kept somewhere else, and deleting it here would delete the real files. Remove the shortcut on Google’s website`,
+  unchecked: `${what} wasn’t deleted. SKDrive couldn’t ask Google whether it holds shortcuts to other folders. Try again in a moment`,
+  partly: `${what} was only partly deleted. ${t?.detail || ''}`,
   no_background: 'Storage choices need SKDrive’s background program, and it isn’t running. Nothing was changed',
   in_cloud: 'Choose a folder on this PC. Downloads can’t go into a cloud drive',
 })[t?.kind] || `${what} ${failed}. ${t?.detail || t || ''}`;

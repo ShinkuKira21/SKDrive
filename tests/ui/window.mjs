@@ -155,6 +155,11 @@ try {
     await store('Renamed.pdf', 'Keep for 30 days', 20000); assert(existsSync(kept('Renamed.pdf')) && !existsSync(kept('Report 10.pdf')));
     writeFileSync(kept('Renamed.pdf'), 'edited'); await until('Google has the edit', () => readFileSync(at('remote/Renamed.pdf'), 'utf8') === 'edited', 25000);
   }, 'storage');
+  await check('deleting a kept file takes its copy too, and an unsent edit never comes back', async () => {
+    put('Gone.txt', 50); await until('it is listed', async () => { await js(`window.dispatchEvent(new Event('focus'))`); return row('Gone.txt'); }); await menuOn('Gone.txt'); await press('#menu [data-policy]'); await press('#menu [data-choose=keep]'); await store('Gone.txt', 'Always on PC');
+    writeFileSync(kept('Gone.txt'), 'edited'); await click('Gone.txt'); await press('#panel [data-act=delete]'); await press('[data-ask=yes]'); await says('done', said, /Deleted Gone.txt/);
+    await until('the copy goes', () => !existsSync(kept('Gone.txt'))); await sleep(8000); assert(!existsSync(at('remote/Gone.txt')), 'it came back');
+  }, 'storage');
   await check('without the background program nothing is claimed or changed', async () => {
     await end(bg); await store('Renamed.pdf', 'Unknown', 11000); await click('Budget.ods'); await says('the panel', panel, /Storage choices can’t be shown or changed/);
     await menuOn('Budget.ods'); await press('#menu [data-policy]'); await press('#menu [data-choose=cloud]'); await says('why', said, /isn’t running. Nothing was changed/); assert(existsSync(kept('Budget.ods'))); bg = background(); await store('Budget.ods', 'Keep for 30 days');

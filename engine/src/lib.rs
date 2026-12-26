@@ -7,7 +7,7 @@
 pub mod ask;
 pub mod buffer;
 pub mod engine;
-mod google;
+pub mod google;
 pub mod keep;
 pub mod link;
 pub mod mounts;

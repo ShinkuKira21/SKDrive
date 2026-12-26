@@ -57,12 +57,28 @@ pub fn rename(root: &Path, path: &str, name: &str, connected: impl Fn() -> bool)
     if renamed { Ok(()) } else { Err(Trouble::Other("The drive still shows the old name".into())) }
 }
 
-/// The window asks the person before calling this.
-pub fn delete(root: &Path, path: &str, connected: impl Fn() -> bool) -> Result<(), Trouble> {
+/// The window asks the person before calling this. `shortcut` finds a folder in there that is really
+/// somewhere else, because the drive shows it as if it were an ordinary one.
+pub fn delete(
+    root: &Path,
+    path: &str,
+    connected: impl Fn() -> bool,
+    shortcut: impl FnOnce() -> io::Result<Option<String>>,
+) -> Result<(), Trouble> {
     let at = item(root, path)?;
     still(&connected)?;
-    // Links are removed, never followed.
-    if fs::symlink_metadata(&at)?.is_dir() { fs::remove_dir_all(&at)? } else { fs::remove_file(&at)? }
+    // Links are removed, never followed. For a file, rclone deletes only the shortcut.
+    if fs::symlink_metadata(&at)?.is_dir() {
+        match shortcut() {
+            Ok(None) => {}
+            Ok(Some(found)) => return Err(Trouble::Shortcut(found)),
+            Err(e) => return Err(Trouble::Unchecked(e.to_string())),
+        }
+        still(&connected)?;
+        fs::remove_dir_all(&at).map_err(|e| Trouble::Partly(e.to_string()))?;
+    } else {
+        fs::remove_file(&at)?;
+    }
     let there = is_there(&at)?;
     still(&connected)?;
     if there { Err(Trouble::Other("The drive still shows it".into())) } else { Ok(()) }
@@ -121,17 +137,25 @@ mod tests {
     fn deletes_only_what_it_was_given() {
         let (t, other) = (sample(), sample());
         std::os::unix::fs::symlink(other.path(), t.path().join("dir/link")).unwrap();
-        delete(t.path(), "dir", || true).unwrap();
-        delete(t.path(), "a", || true).unwrap();
+        delete(t.path(), "dir", || true, || Ok(None)).unwrap();
+        delete(t.path(), "a", || true, || unreachable!()).unwrap();
         assert_eq!(names(&t), ["b"]);
         assert_eq!(names(&other), ["a", "b", "dir"]);
-        assert_eq!(delete(t.path(), "a", || true), Err(Trouble::Missing));
+        assert_eq!(delete(t.path(), "a", || true, || Ok(None)), Err(Trouble::Missing));
+    }
+
+    #[test]
+    fn a_folder_that_is_or_may_be_a_shortcut_is_left_alone() {
+        let t = sample();
+        assert_eq!(delete(t.path(), "dir", || true, || Ok(Some("dir/in".into()))), Err(Trouble::Shortcut("dir/in".into())));
+        assert_eq!(delete(t.path(), "dir", || true, || Err(io::Error::other("offline"))), Err(Trouble::Unchecked("offline".into())));
+        assert!(t.path().join("dir/in/c").exists());
     }
 
     #[test]
     fn a_lost_drive_changes_nothing() {
         let t = sample();
-        assert_eq!(delete(t.path(), "a", || false), Err(Trouble::Disconnected));
+        assert_eq!(delete(t.path(), "a", || false, || Ok(None)), Err(Trouble::Disconnected));
         assert_eq!(rename(t.path(), "a", "z", || false), Err(Trouble::Disconnected));
         assert_eq!(names(&t), ["a", "b", "dir"]);
     }

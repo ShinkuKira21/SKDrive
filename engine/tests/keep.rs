@@ -2,6 +2,7 @@
 //! internet. Needs rclone and FUSE: `cargo test --test keep -- --ignored`
 use skdrive_engine::{
     ask::{Answer, Question},
+    google,
     keep::{now, Doing, Keeper, Note},
     buffer,
     mounts::{is_connected, parse_unit, Folders, Mount},
@@ -436,4 +437,50 @@ fn a_change_of_mind_stops_a_download_and_opening_knows_what_is_newer() {
     b.choose("f.txt", Policy::Auto);
     pass.join().unwrap();
     assert_eq!(b.read("kept/Drive/big"), "-");
+}
+
+#[test]
+#[ignore = "needs rclone and FUSE"]
+fn deleting_takes_the_choice_and_even_an_unsent_edit_with_it() {
+    let b = Box_::new();
+    for f in ["d/f.txt", "d/in/g.txt", "dd.txt"] {
+        b.google(f, f);
+        b.choose(f, Policy::Keep);
+    }
+    b.choose("d", Policy::Keep);
+    b.pass();
+    b.edit("d/f.txt", "not sent yet");
+    fs::remove_dir_all(b.at("Drive/d")).unwrap();
+    b.keeper.answer(Question::Deleted { drive: "t".into(), path: "d".into() });
+    sleep(Duration::from_millis(150));
+    assert_eq!(b.pass(), []);
+    assert_eq!((b.names("google"), b.names("kept/Drive")), (vec!["dd.txt".into()], vec!["dd.txt".into()]));
+    assert_eq!(b.read("binned/d/f.txt"), "not sent yet");
+    assert_eq!(b.keeper.view().1["t"].choices.keys().collect::<Vec<_>>(), ["dd.txt"]);
+}
+
+/// rclone is replaced here, because a local folder has no shortcuts.
+#[test]
+#[ignore = "needs rclone and FUSE"]
+fn a_folder_shortcut_is_found_at_any_depth() {
+    let b = Box_::new();
+    let look = |script: &str, path: &str| {
+        let m = Mount { rclone: b.at("fake"), ..b.mount.clone() };
+        fs::write(b.at("fake"), format!("#!/bin/sh\n{script}\n")).unwrap();
+        fs::set_permissions(b.at("fake"), fs::Permissions::from_mode(0o755)).unwrap();
+        google::shortcut_in(&m, path)
+    };
+    let says = |parent: &str, inside: &str| format!("case \"$*\" in *-R*) printf '%s' '{inside}';; *) printf '%s' '{parent}';; esac");
+    let plain = r#"[{"Path":"a","ID":"1"},{"Path":"b","ID":"2"}]"#;
+    let link = r#"[{"Path":"a","ID":"9\\t1"}]"#.replace("\\\\", "\\");
+    assert_eq!(look(&says(plain, plain), "x/a").unwrap(), None);
+    assert_eq!(look(&says(&link, "[]"), "x/a").unwrap(), Some("x/a".into()));
+    assert_eq!(look(&says(plain, &link), "x/b").unwrap(), Some("x/b/a".into()));
+    // Not listed, or no answer: never taken for "no shortcuts".
+    assert!(look(&says(plain, "[]"), "x/c").is_err());
+    assert!(look("exit 1", "x/a").is_err());
+    // The real rclone on ordinary folders.
+    b.google("p/q/r.txt", "r");
+    assert_eq!(google::shortcut_in(&b.mount, "p").unwrap(), None);
+    assert_eq!(google::shortcut_in(&b.mount, "p/q").unwrap(), None);
 }
