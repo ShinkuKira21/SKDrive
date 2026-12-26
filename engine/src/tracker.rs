@@ -40,6 +40,9 @@ pub struct Finished {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 struct Followed {
     size: u64,
+    /// It has been seen waiting. If not, its record was only ever unclear.
+    #[serde(default)]
+    waited: bool,
     /// When this run first saw it on Google. Not saved: a new run has to see it twice for itself.
     #[serde(skip)]
     on_google_since: Option<Instant>,
@@ -107,11 +110,19 @@ impl Tracker {
 
         followed.retain(|path, f| {
             let outcome = match scan.get(path) {
+                None if !f.waited => {
+                    changed = true;
+                    return false; // rule 6
+                }
                 None => Outcome::Unconfirmed, // rule 6
                 Some(e) => {
                     // Unknown may just be a bad read, so keep the last size that was read.
                     if e.state != State::Unknown && e.size != f.size {
                         f.size = e.size;
+                        changed = true;
+                    }
+                    if e.state == State::Waiting && !f.waited {
+                        f.waited = true;
                         changed = true;
                     }
                     if e.state != State::OnGoogle {
@@ -132,7 +143,7 @@ impl Tracker {
         for (path, e) in scan {
             // Rule 5: an unknown file is followed too.
             if e.state != State::OnGoogle && !followed.contains_key(path) {
-                followed.insert(path.clone(), Followed { size: e.size, on_google_since: None });
+                followed.insert(path.clone(), Followed { size: e.size, waited: e.state == State::Waiting, on_google_since: None });
                 changed = true;
             }
         }
@@ -186,6 +197,9 @@ mod tests {
             (vec![g, g, g], vec![]),
             (vec![w, None, None], vec![(2, Outcome::Unconfirmed)]),
             (vec![w, g, None], vec![(3, Outcome::Unconfirmed)]),
+            (vec![w, u, None], vec![(3, Outcome::Unconfirmed)]),
+            (vec![u, w, None], vec![(3, Outcome::Unconfirmed)]),
+            (vec![u, None, None], vec![]),
         ] {
             assert_eq!(run(&scans, SETTLE), expected, "{scans:?}");
         }

@@ -71,7 +71,8 @@ While this program runs, SKDrive's icon shows in the top bar, so it can be seen 
 
 - It needs GNOME's own Status Icons extension, which shows only the older X11 kind of icon. SKDrive draws
   that kind, through Xwayland. The newer kind would need another extension.
-- A click opens the window. If one is open, it comes to the front instead, on every way of starting SKDrive.
+- A click opens a [small panel](#the-panel) of uploads. A middle click, or Enter with the icon selected, opens the window.
+  If a window is open, it comes to the front instead, on every way of starting SKDrive.
 - A right-click shows a menu: **Open SKDrive** and **Exit SKDrive**. It is drawn by a small program of its
   own, `skdrive-menu`, that runs only while the menu is open. Escape, a second right-click or a click in
   another window closes it. A click on the empty desktop doesn't, because GNOME doesn't tell X11 windows.
@@ -92,6 +93,24 @@ While this program runs, SKDrive's icon shows in the top bar, so it can be seen 
 - The idle icon is not a promise that a file is on Google. Only the notifications and the window say that.
 - Without the extension or X11 there is no icon, and nothing else changes. SKDrive waits, and the icon
   appears when the extension is turned on.
+
+### The panel
+
+Asked for by the maintainer on 26 December 2026, like OneDrive's on Windows. Until then a click opened the window.
+
+| Part | What it shows |
+| --- | --- |
+| Top | SKDrive's logo and name, as in the window. Below them, how many files aren't on Google yet, "No uploads waiting", or why SKDrive can't say |
+| List | Files uploading, then waiting, then unknown, then finished with the newest first. An upload has a progress bar |
+| Bottom | **Open in SKDrive**, which opens the window |
+
+- It says the same as the window's Transfers list, from the same [link](design-window-link.md), and changes while it is open.
+- Until the first check arrives, up to 3 seconds, the top says **Checking**. It never says that nothing is waiting before then.
+  Files already known are listed straight away.
+- It lists at most 30 files, and says how many more there are.
+- `skdrive-menu` draws it, so it runs only while it is open, and closes in the same ways as the menu. Another click on
+  the icon closes it too. If it can't be shown, the click opens the window instead.
+- It follows GNOME's light or dark style.
 
 ## How it runs
 

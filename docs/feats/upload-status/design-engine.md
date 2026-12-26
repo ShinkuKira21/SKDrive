@@ -22,8 +22,9 @@ Tested with rclone 1.76.1 on a sandbox mount of a local folder, not on Google Dr
 | rclone killed during an edit, then restarted | `true`, then `false` after the upload | Set |
 | Renamed while waiting | The record moves to the new path | |
 | Deleted while waiting | The record goes | |
+| Deleted while an app still has it open | `false` | Empty, and the contents are gone |
 
-Four things can mislead a reader:
+Five things can mislead a reader:
 
 1. **Records are rewritten in place.** A reader can catch one empty. It happened once in
    6,053 reads in a stress test.
@@ -31,6 +32,8 @@ Four things can mislead a reader:
    edited still looks uploaded.
 3. **Records are not flushed to disk.** After a power cut, one can be old, empty or missing.
 4. **`Size` is 0 until a new file is closed.**
+5. **A file deleted while it is still open leaves a blank record behind.** It can also happen to one deleted
+   just after it was written. Seen on a real drive on 26 December 2026.
 
 ## Rules
 
@@ -41,10 +44,11 @@ Four things can mislead a reader:
 | 3 | An upload is announced only when two scans in a row, at least 2 seconds apart, say `OnGoogle` | Trap 2 |
 | 4 | A file already being followed stays followed while its record is `Unknown` | One bad read must not lose a file |
 | 5 | A file first seen as `Unknown` is followed too | Otherwise its upload is never announced |
-| 6 | A followed file whose record disappears is `Unconfirmed`, never `OnGoogle` | It may have been renamed, deleted, or uploaded and cleared |
+| 6 | A followed file whose record disappears is `Unconfirmed`, never `OnGoogle`. One never seen `Waiting` is dropped without a word | It may have been renamed, deleted, or uploaded and cleared. A record that was only ever unclear was never known to be an upload |
 | 7 | If the buffer folder can't be read, or is missing while files are being followed, the scan fails and nothing changes | The drive holding the buffer may not be connected |
 | 8 | Saved state is written to a new file, flushed, renamed into place, and its folder flushed | A forced shutdown can happen at any moment |
 | 9 | Saved state that can't be read is kept under another name and reported, not silently replaced | Followed files would be forgotten without a word |
+| 10 | A record is ignored when it is readable, `Dirty: false`, has no fingerprint, hasn't changed for a minute, and the buffer doesn't hold the file's contents. Any doubt keeps it `Unknown` | Trap 5. There is nothing on this PC to upload |
 
 ## Worked examples
 
@@ -58,6 +62,7 @@ Each line is a series of scans of one file, and what the engine announces.
 | `Unknown`, `OnGoogle`, `OnGoogle` | On Google, once |
 | `OnGoogle`, `OnGoogle` | Nothing. It was already there |
 | `Waiting`, record gone | Unconfirmed, once |
+| `Unknown`, record gone or ignored | Nothing |
 | `Waiting`, buffer folder missing, `OnGoogle`, `OnGoogle` | An error for the second scan, then On Google, once |
 | `Waiting`, SKDrive closed, `OnGoogle`, `OnGoogle` | On Google, once, after it is opened again |
 

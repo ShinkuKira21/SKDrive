@@ -6,12 +6,14 @@ use std::{
     os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
     thread,
-    time::Duration,
+    time::{Duration, SystemTime},
 };
 
 /// Rule 2: rclone rewrites records in place, so one can be caught half-written.
 const REREADS: usize = 3;
 const REREAD_DELAY: Duration = Duration::from_millis(50);
+/// Rule 10: a record younger than this may still be being filled in.
+const LEFT_ALONE: Duration = Duration::from_secs(60);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -106,6 +108,15 @@ pub fn is_new(meta_root: &Path, path: &str) -> Option<bool> {
     Some(record.dirty && record.fingerprint.is_empty())
 }
 
+/// Rule 10: is this only a blank record that rclone left behind, with nothing on this PC to upload?
+/// `contents` is where the buffer would keep the file itself. Any doubt is a no.
+pub fn is_leftover(record: &Path, contents: &Path) -> bool {
+    let blank = || serde_json::from_slice::<Record>(&fs::read(record).ok()?).ok().map(|r| !r.dirty && r.fingerprint.is_empty());
+    let age = || SystemTime::now().duration_since(fs::metadata(record).ok()?.modified().ok()?).ok();
+    let gone = || fs::symlink_metadata(contents).is_err_and(|e| e.kind() == io::ErrorKind::NotFound);
+    age().is_some_and(|a| a >= LEFT_ALONE) && gone() && blank() == Some(true)
+}
+
 /// Every file in the buffer, keyed by its path inside the mount.
 ///
 /// An error means the picture is incomplete (rule 7), so callers must not treat files missing
@@ -194,6 +205,31 @@ mod tests {
         assert_eq!(state(&rec(true, "old")), Some(State::Waiting), "edited after an earlier upload");
         assert_eq!(state(&rec(false, "92,abc")), Some(State::OnGoogle));
         assert_eq!(state(&rec(false, "")), Some(State::Unknown));
+    }
+
+    #[test]
+    fn rule_10_only_an_old_blank_record_with_no_contents_is_a_leftover() {
+        let t = tempfile::tempdir().unwrap();
+        let (record, contents) = (t.path().join("record"), t.path().join("contents"));
+        let old = SystemTime::now() - LEFT_ALONE * 2;
+        let leftover = |json: &str, at: SystemTime| {
+            fs::write(&record, json).unwrap();
+            fs::File::options().write(true).open(&record).unwrap().set_modified(at).unwrap();
+            is_leftover(&record, &contents)
+        };
+        assert!(leftover(&rec(false, ""), old));
+        assert!(!leftover(&rec(false, ""), SystemTime::now()), "too new");
+        assert!(!leftover(&rec(false, ""), SystemTime::now() + LEFT_ALONE * 2), "the clock went back");
+        for (json, why) in [(rec(true, ""), "waiting"), (rec(true, "old"), "edited"), (rec(false, "x"), "on Google")] {
+            assert!(!leftover(&json, old), "{why}");
+        }
+        for damaged in ["", "{", r#"{"Size":1}"#] {
+            assert!(!leftover(damaged, old), "damaged: {damaged}");
+        }
+        fs::write(&contents, "").unwrap();
+        assert!(!leftover(&rec(false, ""), old), "the contents are still here");
+        fs::remove_file(&record).unwrap();
+        assert!(!is_leftover(&record, &contents));
     }
 
     #[test]
