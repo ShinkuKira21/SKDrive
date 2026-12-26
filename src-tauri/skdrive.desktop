@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=SKDrive
+Comment=See what is really on Google Drive
+Exec=skdrive
+Icon=skdrive
+Categories=Utility;FileTools;
+Keywords=Google Drive;cloud;upload;files;
+StartupNotify=true
+StartupWMClass=skdrive

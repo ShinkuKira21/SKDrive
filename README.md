@@ -1,5 +1,10 @@
 # SKDrive
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/logo-on-dark.svg">
+  <img src="docs/images/logo-on-light.svg" alt="SKDrive" width="480">
+</picture>
+
 A Linux desktop app that shows the truth about Google Drive uploads.
 
 Linux file managers can say a copy into a Google Drive folder is done when the file has
@@ -8,12 +13,18 @@ original too early. SKDrive is being built to show what is still waiting, what i
 and what is really on Google.
 
 **Status:** in development. The window can browse drives and show upload states. There is no
-installer yet.
+packaged installer yet.
 
 To build the window, with Rust and WebKitGTK 4.1 installed:
 
 ```bash
 cargo run --release -p skdrive
+```
+
+Or add it to the app menu, for your user only (`--remove` undoes it):
+
+```bash
+src-tauri/install.sh
 ```
 
 It finds rclone mounts that run as systemd user services named `gdrive-*.service`. After changing
