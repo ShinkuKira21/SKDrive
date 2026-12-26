@@ -24,11 +24,13 @@ use std::{
         Arc, Mutex, MutexGuard,
     },
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
-use tauri::{async_runtime::spawn_blocking, AppHandle, Emitter, Manager, State};
+use tauri::{async_runtime::spawn_blocking, AppHandle, Emitter, Manager, State, Window, WindowEvent};
 
 const LISTING: Duration = Duration::from_secs(30);
+/// How long closing waits for a dead drive.
+const CLOSING: Duration = Duration::from_secs(10);
 const RECONNECT: Duration = Duration::from_secs(2);
 const SERVICE: &str = "skdrive-background.service";
 
@@ -43,6 +45,22 @@ struct App {
     checks: AtomicU64,
     /// Goes up when the page is loaded again, so the earlier page's link ends.
     page: AtomicU64,
+    /// Downloads and renames that are running.
+    busy: AtomicUsize,
+}
+
+/// Counts as busy until it is dropped.
+struct Busy<'a>(&'a AtomicUsize);
+impl<'a> Busy<'a> {
+    fn new(app: &'a App) -> Self {
+        app.busy.fetch_add(1, Ordering::SeqCst);
+        Self(&app.busy)
+    }
+}
+impl Drop for Busy<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -50,6 +68,9 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl App {
+    fn is_busy(&self) -> bool {
+        self.busy.load(Ordering::SeqCst) > 0
+    }
     fn mount(&self, drive: &str) -> Result<Mount, Trouble> {
         lock(&self.mounts).iter().find(|m| m.id == drive).cloned().ok_or(Trouble::Disconnected)
     }
@@ -223,6 +244,7 @@ async fn download(app: AppHandle, drive: String, paths: Vec<String>, choose: boo
             std::fs::create_dir_all(&to)?;
             to
         };
+        let _busy = Busy::new(&state);
         let real = std::fs::canonicalize(&to)?;
         if lock(&state.mounts).iter().any(|m| real.starts_with(&m.path)) {
             return Err(Trouble::InCloud);
@@ -266,7 +288,9 @@ fn save_all(app: &AppHandle, mount: &Mount, paths: &[String], to: &Path, stop: &
 #[tauri::command]
 async fn rename_item(app: AppHandle, drive: String, path: String, name: String) -> Result<(), Trouble> {
     away(move || {
-        let mount = app.state::<App>().mount(&drive)?;
+        let state = app.state::<App>();
+        let _busy = Busy::new(&state);
+        let mount = state.mount(&drive)?;
         change::rename(&mount.path, &path, &name, || is_connected(&mount.path))
     })
     .await
@@ -341,6 +365,21 @@ async fn start_background() -> Result<(), Trouble> {
     .await
 }
 
+/// Stops downloads, so they can clear away their unfinished copies, and lets a rename finish.
+fn close_tidily(window: Window) {
+    let _ = window.hide();
+    thread::spawn(move || {
+        let state = window.state::<App>();
+        let end = Instant::now() + CLOSING;
+        while state.is_busy() && Instant::now() < end {
+            // Again each time, because one may only just have started.
+            lock(&state.opening).values().for_each(|stop| stop.store(true, Ordering::Relaxed));
+            thread::sleep(Duration::from_millis(50));
+        }
+        let _ = window.destroy();
+    });
+}
+
 fn main() {
     let Some(_only) = instance::claim() else { return };
     tauri::Builder::default()
@@ -349,6 +388,14 @@ fn main() {
         .setup(|app| {
             instance::ready(app.handle().clone());
             Ok(())
+        })
+        .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                if window.state::<App>().is_busy() {
+                    api.prevent_close();
+                    close_tidily(window.clone());
+                }
+            }
         })
         .run(tauri::generate_context!())
         .expect("the SKDrive window could not start");

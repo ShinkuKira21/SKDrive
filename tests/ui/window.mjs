@@ -251,6 +251,13 @@ try {
     mountedBy = await rclone(); await until('the files are back', async () => (await names()).includes('Film.mp4'), 15000);
   });
   await check('names are shown as text, never run as part of the page', async () => { await click('Documents', 2); await until('rows', async () => (await names()).length === 2); assert.equal(await js(`return document.querySelectorAll('#rows b').length`), 0); });
+  await check('it refuses to exit during a download, and closing it leaves no unfinished copy', async () => {
+    const call = method => { try { execFileSync('busctl', [`--address=${bus}`, 'call', 'io.github.shinkukira21.SKDrive', '/io/github/shinkukira21/SKDrive', 'io.github.shinkukira21.SKDrive', method], { stdio: 'pipe' }); return ''; } catch (e) { return String(e.stderr); } };
+    const parts = () => readdirSync(at('home/Desktop')).filter(n => n.endsWith('.part')), alive = () => { try { execFileSync('busctl', [`--address=${bus}`, 'status', 'io.github.shinkukira21.SKDrive'], { stdio: 'pipe' }); return true; } catch { return false; } };
+    await press('#back'); await until('rows', () => row('Documents')); put('Slow 2.bin', 20e6); await until('it is listed', async () => { await key('F5'); return row('Slow 2.bin'); });
+    await click('Slow 2.bin'); await key('d', { ctrlKey: true }); await upload('Slow 2.bin', /Downloading \d+%/); assert.equal(parts().length, 1); assert.match(call('Quit'), /still running/); await sleep(300); await upload('Slow 2.bin', /Downloading \d+%/);
+    assert.equal(call('PressClose'), ''); await until('it closed', () => !alive()); assert.deepEqual(parts(), []); id = null;
+  });
 } catch (e) { checks.push('setup'); console.log(`FAIL  ${e.stack}`); for (const p of running) if (p.log) console.log(`--- ${p.spawnfile}\n${p.log.slice(-600)}`); }
 finally { await tidy(); }
 console.log(checks.length ? `\n${checks.length} failed` : '\nall passed'); process.exit(checks.length ? 1 : 0);

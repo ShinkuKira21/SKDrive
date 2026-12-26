@@ -3,7 +3,7 @@ use std::sync::OnceLock;
 use tauri::{AppHandle, Manager};
 use zbus::{
     blocking::Connection,
-    fdo::{RequestNameFlags, RequestNameReply},
+    fdo::{self, RequestNameFlags, RequestNameReply},
 };
 
 const NAME: &str = "io.github.shinkukira21.SKDrive";
@@ -28,6 +28,23 @@ impl Window {
                 }
             });
         }
+    }
+
+    /// The same as pressing the window's close button, which tests/ui/window.mjs can't reach.
+    #[cfg(debug_assertions)]
+    fn press_close(&self) {
+        if let Some(w) = APP.get().and_then(|app| app.get_webview_window("main")) {
+            let _ = w.close();
+        }
+    }
+
+    /// Closes the window as if the person had. Refuses while something would be cut off.
+    fn quit(&self) -> fdo::Result<()> {
+        let Some(app) = APP.get() else { return Err(fdo::Error::Failed("SKDrive is still starting".into())) };
+        if app.state::<crate::App>().is_busy() {
+            return Err(fdo::Error::Failed("A download or rename is still running".into()));
+        }
+        app.get_webview_window("main").map_or(Ok(()), |w| w.close()).map_err(|e| fdo::Error::Failed(e.to_string()))
     }
 }
 

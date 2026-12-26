@@ -165,6 +165,8 @@ SKDrive's own list never downloads files.
 - Nothing is ever overwritten. If the name is taken, the copy gets a number, such as Report (1).pdf.
 - Each file or folder appears under its own name only once all of it is there. Stopping or failing
   leaves nothing behind for that item. A forced shutdown can leave a hidden `.skdrive-….part` behind.
+- Closing the window stops a download and clears away its unfinished copy. Exit in the top bar icon's menu
+  leaves the window open while a download or rename is running.
 - It can't go into a cloud drive, because that would be an upload.
 - Google Docs, Sheets and Slides can come out of the drive empty. They are left out, and the message says so.
 
