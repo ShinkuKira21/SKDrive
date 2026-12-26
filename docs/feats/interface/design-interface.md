@@ -101,6 +101,36 @@ Chosen by the maintainer on 26 December 2026.
 - Only the visible rows are drawn, so a folder of 10,000 files stays smooth.
 - Loading, empty, no search results, and "this drive can't be reached" are four different
   messages. A failed listing never looks like an empty folder.
+- A folder is only called empty once Google has said so too. See [What Google has](#what-google-has).
+
+### What Google has
+
+Asked for by the maintainer on 26 December 2026. rclone remembers each folder's list, for up to 5 minutes unless
+its service says otherwise. A file added on Google's website or another device can be missing from the
+mounted folder until then, in SKDrive and in every other app. SKDrive used to call such a folder empty.
+
+So SKDrive shows the mounted folder at once, then asks Google itself what is in it. It starts a separate rclone that only
+reads one folder's names, with the sign-in rclone already has. The mount is not touched.
+
+| Google's answer | What the window shows |
+| --- | --- |
+| The same names | The list, or "This folder is empty" |
+| More names | The list, and above it the names that are on Google but not on this PC yet |
+| No answer | The list, and a line saying that recent changes may be missing. An empty list says that Google couldn't be asked |
+| Can't be compared | As now. An empty list says that new files can take a few minutes to show |
+
+- It asks when a folder is opened, on F5, on coming back to the window, and once a minute while a folder stays open. It
+  never asks twice at once, and gives up after 20 seconds.
+- The extra names can't be opened, renamed or deleted from there. They become ordinary rows when the mount has them.
+- The mounted folder is listed before and after Google answers. A name in either list is not extra, so a file that arrives
+  or is deleted meanwhile is not mistaken for one.
+- A service can hide files with `--exclude`, and those must not be called missing. SKDrive passes the same rules on. When it
+  can't be sure what they mean for the open folder, or the service uses other filters, it doesn't compare.
+- Files that have gone from Google but are still listed are not pointed out.
+
+Making the mount refresh was tried first in a sandbox, and rejected. rclone's `vfs/refresh` is refused on
+[SKDrive's private socket](../upload-status/design-live-progress.md), and allowing it would allow much more. A `SIGHUP` signal
+sent while offline left the whole mount giving errors to every app until the connection returned.
 
 ## Upload column
 
