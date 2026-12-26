@@ -4,6 +4,7 @@
 //! The behaviour is described in docs/feats/upload-status/design-notifications.md.
 mod batch;
 mod notify;
+mod tray;
 
 use batch::{Batch, Text};
 use notify::{Desktop, Event, Shown};
@@ -260,6 +261,7 @@ fn run() -> Result<(), Box<dyn Error>> {
     };
     app.open_link(&folders);
     app.look_for_mounts(&folders);
+    tray::start();
     let mut looked = Instant::now();
 
     loop {

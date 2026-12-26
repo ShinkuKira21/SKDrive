@@ -155,7 +155,9 @@ impl World {
             .env("XDG_STATE_HOME", self.dir.path().join("state"))
             // Never the real one: the program replaces the socket it finds there.
             .env("XDG_RUNTIME_DIR", self.dir.path().join("run"))
-            .env("DBUS_SESSION_BUS_ADDRESS", &self.address);
+            .env("DBUS_SESSION_BUS_ADDRESS", &self.address)
+            // Keeps the test's icon out of this desktop's top bar.
+            .env_remove("DISPLAY");
         c
     }
     fn start(&mut self) {
