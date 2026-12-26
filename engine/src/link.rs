@@ -2,7 +2,12 @@
 //! private Unix socket. It goes one way only, so a window can't change what has been announced.
 //!
 //! Rule numbers here refer to docs/feats/upload-status/design-window-link.md.
-use crate::{buffer::Scan, progress::Progress, tracker::Finished};
+use crate::{
+    buffer::Scan,
+    keep::{DriveView, Place},
+    progress::Progress,
+    tracker::Finished,
+};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
@@ -24,7 +29,7 @@ use std::{
 };
 
 /// Raise this when a message changes in a way an older window would misread (rule 3).
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 /// Rule 1.
 pub const SILENCE: Duration = Duration::from_secs(10);
 /// Rule 4: how many messages a window may be behind.
@@ -43,6 +48,10 @@ pub enum Message {
     /// Everything in one drive's buffer, never a list of changes.
     Files { drive: String, files: Scan },
     Progress { drive: String, files: Live },
+    /// One drive's storage choices, and what is happening to its kept copies.
+    Kept { drive: String, kept: DriveView },
+    /// The kept folder, and the policy for new files.
+    Place { place: Place },
     /// Newest first.
     Finished { files: Vec<Finished> },
     /// Sent after every scan. A drive in neither list is no longer watched.
@@ -130,10 +139,19 @@ impl Server {
         Ok(Self { at: at.into(), shared, closing })
     }
 
+    /// The storage choices. Call it before `show`, for the drives that are watched.
+    pub fn show_kept(&self, place: Place, drives: BTreeMap<String, DriveView>) {
+        let mut s = lock(&self.shared);
+        s.update("place".into(), &Message::Place { place });
+        for (drive, kept) in drives {
+            s.update(format!("c:{drive}"), &Message::Kept { drive, kept });
+        }
+    }
+
     /// Call this after every scan, about every 3 seconds.
     pub fn show<'f>(&self, look: Look, finished: impl Iterator<Item = &'f Finished>) {
         let mut s = lock(&self.shared);
-        let watched = |key: &str| key == "finished" || look.iter().any(|(id, _)| key[2..] == **id);
+        let watched = |key: &str| key == "finished" || key == "place" || look.iter().any(|(id, _)| key[2..] == **id);
         s.current.retain(|key, _| watched(key));
         let (mut read, mut unread) = (vec![], vec![]);
         for (id, seen) in look {
@@ -342,7 +360,7 @@ mod tests {
             ("{\"type\":\"hello\",\"version\":999}\n", Lost::OtherVersion),
             ("{\"type\":\"checked\",\"read\":[],\"unread\":[]}\n", Lost::Silent),
             ("nonsense\n", Lost::Silent),
-            ("{\"type\":\"hello\",\"version\":1}\n{\"type\":\"new\"}\n", Lost::Silent),
+            ("{\"type\":\"hello\",\"version\":2}\n{\"type\":\"new\"}\n", Lost::Silent),
         ] {
             let d = tempfile::tempdir().unwrap();
             let at = d.path().join("s");

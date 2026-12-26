@@ -1,30 +1,35 @@
 //! Runs in the background from sign-in. Watches the Google Drive mounts and shows uploads as
-//! notifications. It only reads: it never changes a mount or a user's file.
+//! notifications. That part only reads: it never changes a mount or a user's file.
+//! It also keeps copies of files on this PC, as docs/feats/keep-choices/design-keep-choices.md says.
 //!
-//! The behaviour is described in docs/feats/upload-status/design-notifications.md.
+//! The notifications are described in docs/feats/upload-status/design-notifications.md.
 mod batch;
 mod notify;
 mod tray;
+mod window;
 
 use batch::{Batch, Text};
 use notify::{Desktop, Event, Shown};
 use serde::{Deserialize, Serialize};
+use signal_hook::{consts::SIGTERM, iterator::Signals};
 use skdrive_engine::{
+    ask,
     engine::Engine,
+    keep::{self, Keeper, Note},
     link::{socket_in, Server},
     mounts::{discover, is_connected, Folders, Found},
     progress,
 };
 use std::{
     collections::HashMap,
-    env,
     error::Error,
     fs, io,
     io::Write,
     os::unix::fs::{DirBuilderExt, OpenOptionsExt},
     path::{Path, PathBuf},
     process::ExitCode,
-    sync::mpsc,
+    sync::{mpsc, Arc},
+    thread,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
@@ -108,7 +113,18 @@ struct App {
     last_text: Option<Text>,
     /// Tells SKDrive's window what was seen. Notifications don't depend on it.
     link: Option<Server>,
+    keeper: Arc<Keeper>,
     log: Log,
+}
+
+/// What to say about a kept copy.
+fn about(note: &Note) -> Text {
+    let (title, body) = match note {
+        Note::BothChanged { name, copy } => ("Changed in two places", format!("{name} was changed here and on Google. Google's keeps its name, and yours is beside it as {copy}.")),
+        Note::SentAgain { name } => ("Put back on Google", format!("{name} was deleted on Google after you changed it here, so your version was uploaded again.")),
+        Note::NoRoom { name } => ("Not kept on this PC", format!("There isn't enough room to keep {name}. It is still on Google.")),
+    };
+    Text { title: title.into(), body }
 }
 
 impl App {
@@ -118,6 +134,8 @@ impl App {
         for m in &self.found.mounts {
             let polled = self.engine.poll(m);
             if let Some(u) = self.log.note(&format!("can't check {}", m.id), polled) {
+                let saw = self.keeper.saw(m, &u.files, !u.finished.is_empty());
+                self.log.note("can't save the storage choices", saw);
                 self.unsaved |= self.saved.batch.update(&m.id, &u.files, &u.finished, Instant::now(), at);
                 if is_connected(&m.path) {
                     self.trouble.remove(&m.id);
@@ -130,6 +148,9 @@ impl App {
             self.trouble.entry(m.id.clone()).or_insert(Trouble { since: Instant::now(), told: false });
         }
         if let Some(link) = &self.link {
+            let (place, mut drives) = self.keeper.view();
+            drives.retain(|id, _| self.found.mounts.iter().any(|m| m.id == *id));
+            link.show_kept(place, drives);
             let look = seen.iter().map(|(id, s)| (*id, s.as_ref().map(|(files, live)| (files, live.clone()))));
             link.show(look.collect(), self.engine.history());
         }
@@ -215,6 +236,7 @@ impl App {
         };
         self.unsaved |= self.saved.batch.forget_other_mounts(known);
         self.trouble.retain(|id, _| known(id));
+        self.keeper.set_mounts(&found.mounts);
         self.found = found;
     }
 }
@@ -223,17 +245,12 @@ fn now() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs()
 }
 
-fn state_dir(home: &str) -> PathBuf {
-    let base = env::var_os("XDG_STATE_HOME").map(PathBuf::from).filter(|p| p.is_absolute());
-    base.unwrap_or_else(|| Path::new(home).join(".local/state")).join("skdrive")
-}
-
 fn run() -> Result<(), Box<dyn Error>> {
     let folders = Folders::from_env();
     if folders.home.is_empty() {
         return Err("HOME is not set".into());
     }
-    let dir = state_dir(&folders.home);
+    let dir = folders.state();
     fs::DirBuilder::new().recursive(true).mode(0o700).create(&dir)?;
     // Two copies would overwrite each other's record of what has been announced. Held until exit.
     let lock = fs::OpenOptions::new().write(true).create(true).truncate(false).open(dir.join("lock"))?;
@@ -245,23 +262,40 @@ fn run() -> Result<(), Box<dyn Error>> {
     if let Some(d) = damaged {
         eprintln!("the record of earlier uploads was damaged and moved to {}", d.display());
     }
+    let (keeper, damaged) = Keeper::open(keep::choices_in(&dir))?;
+    if let Some(d) = damaged {
+        eprintln!("the storage choices were damaged and moved to {}. No copy is cleared because of it", d.display());
+    }
+    let keeper = Arc::new(keeper);
     let saved_at = dir.join("batch.json");
     let (events, inbox) = mpsc::channel();
+    // Stopped by systemd, for example when it is turned off in Settings.
+    let (mut stops, stop) = (Signals::new([SIGTERM])?, events.clone());
+    thread::spawn(move || stops.forever().for_each(|_| drop(stop.send(Event::Stop))));
     let mut app = App {
         engine,
         saved: Saved::load(&saved_at)?,
         saved_at,
         unsaved: false,
-        desktop: Desktop::connect(events)?,
+        desktop: Desktop::connect(events.clone())?,
         found: Found::default(),
         trouble: HashMap::new(),
         last_text: None,
         link: None,
+        keeper: keeper.clone(),
         log: Log::default(),
     };
     app.open_link(&folders);
     app.look_for_mounts(&folders);
-    let tray = tray::start();
+    if !folders.runtime.is_empty() {
+        let k = keeper.clone();
+        let served = ask::serve(&ask::socket_in(Path::new(&folders.runtime)), move |q| k.answer(q));
+        app.log.note("the window can't change storage choices", served);
+    }
+    let (k, tell) = (keeper.clone(), events.clone());
+    // Downloads can take hours, so they never hold up the scans.
+    thread::spawn(move || k.run(|note| drop(tell.send(Event::Kept(note)))));
+    let tray = tray::start(events, move || keeper.unsent());
     let mut looked = Instant::now();
 
     loop {
@@ -282,6 +316,20 @@ fn run() -> Result<(), Box<dyn Error>> {
         while let Ok(event) = inbox.recv_timeout(next.saturating_duration_since(Instant::now())) {
             match event {
                 Event::Dismissed(id) => app.dismissed(id),
+                Event::Open => window::open(),
+                Event::Kept(note) => {
+                    let sent = app.desktop.announce(&about(&note), "dialog-information-symbolic");
+                    app.log.note("can't show a notification", sent);
+                }
+                Event::Exit | Event::Stop => {
+                    if matches!(event, Event::Exit) {
+                        app.desktop.close_window();
+                    }
+                    // Left there, it would never change again.
+                    app.close_progress();
+                    app.save();
+                    return Ok(());
+                }
                 Event::Lost => return Err("the desktop session ended".into()),
             }
         }

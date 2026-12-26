@@ -74,6 +74,38 @@ fn read(path: &Path) -> Read {
     }
 }
 
+/// One file's record. `None` when it isn't in the buffer.
+pub fn state_of(meta_root: &Path, path: &str) -> Option<State> {
+    let at = meta_root.join(path);
+    for _ in 0..REREADS {
+        match read(&at) {
+            Read::Entry(e) => return Some(e.state),
+            Read::Gone => return None,
+            Read::Unreadable => thread::sleep(REREAD_DELAY),
+        }
+    }
+    Some(State::Unknown)
+}
+
+#[derive(Deserialize)]
+struct Times {
+    #[serde(rename = "ATime", default)]
+    opened: String,
+}
+
+/// When any app last opened the file through the mount, in seconds since 1970.
+pub fn opened(meta_root: &Path, path: &str) -> Option<u64> {
+    let t: Times = serde_json::from_slice(&fs::read(meta_root.join(path)).ok()?).ok()?;
+    u64::try_from(crate::policy::millis(&t.opened)? / 1000).ok()
+}
+
+/// Whether the file has never been on Google: an edited one keeps its old fingerprint. `None` when the
+/// record can't be read just now.
+pub fn is_new(meta_root: &Path, path: &str) -> Option<bool> {
+    let record: Record = serde_json::from_slice(&fs::read(meta_root.join(path)).ok()?).ok()?;
+    Some(record.dirty && record.fingerprint.is_empty())
+}
+
 /// Every file in the buffer, keyed by its path inside the mount.
 ///
 /// An error means the picture is incomplete (rule 7), so callers must not treat files missing
