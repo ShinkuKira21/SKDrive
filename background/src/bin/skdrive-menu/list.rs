@@ -1,0 +1,231 @@
+//! What the panel says, worked out from what the background program reports. It must agree with the
+//! window's Transfers list, which ui/states.js works out from the same messages.
+//! Rule numbers refer to docs/feats/upload-status/design-window-link.md.
+use skdrive_engine::{
+    buffer::{Scan, State},
+    link::{Live, Lost, Message},
+    progress::Progress,
+    tracker::{Finished, Outcome},
+};
+use std::collections::{BTreeMap, BTreeSet};
+
+pub const MOST: usize = 30;
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Is {
+    Uploading { percent: Option<u8>, seconds_left: Option<u64> },
+    Retrying(u32),
+    Waiting,
+    Unknown,
+    /// Seconds since 1970.
+    OnGoogle(u64),
+    NotConfirmed(u64),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Row {
+    pub path: String,
+    pub is: Is,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Tone {
+    Quiet,
+    Warn,
+}
+
+#[derive(Debug, PartialEq)]
+pub struct Shown {
+    pub top: String,
+    pub tone: Tone,
+    pub rows: Vec<Row>,
+    /// How many didn't fit.
+    pub more: usize,
+}
+
+#[derive(Default)]
+pub struct Picture {
+    lost: bool,
+    checked: bool,
+    drives: BTreeMap<String, (Scan, Live)>,
+    unread: BTreeSet<String>,
+    finished: Vec<Finished>,
+}
+
+impl Picture {
+    /// Rule 1: once the link is gone, nothing it said is still believed.
+    pub fn lost(&mut self, _: Lost) {
+        *self = Self { lost: true, ..Self::default() };
+    }
+
+    pub fn apply(&mut self, message: Message) {
+        self.lost = false;
+        match message {
+            Message::Files { drive, files } => self.drives.entry(drive).or_default().0 = files,
+            Message::Progress { drive, files } => self.drives.entry(drive).or_default().1 = files,
+            Message::Finished { files } => self.finished = files,
+            Message::Checked { read, unread } => {
+                self.checked = true;
+                self.drives.retain(|id, _| read.contains(id) || unread.contains(id));
+                self.unread = unread.into_iter().collect();
+            }
+            Message::Hello { .. } | Message::Kept { .. } | Message::Place { .. } => {}
+        }
+    }
+
+    pub fn shown(&self) -> Shown {
+        let (mut uploading, mut waiting, mut unknown) = (vec![], vec![], vec![]);
+        let mut busy = BTreeSet::new();
+        for (id, (files, live)) in self.drives.iter().filter(|(id, _)| !self.unread.contains(*id)) {
+            for (path, file) in files.iter().filter(|(_, f)| f.state != State::OnGoogle) {
+                busy.insert((id.as_str(), path.as_str()));
+                let (to, is) = match (file.state, live.get(path)) {
+                    (State::Unknown, _) => (&mut unknown, Is::Unknown),
+                    (_, Some(Progress::Uploading { percent, seconds_left, .. })) => {
+                        (&mut uploading, Is::Uploading { percent: *percent, seconds_left: *seconds_left })
+                    }
+                    (_, Some(Progress::Retrying { tries })) => (&mut waiting, Is::Retrying(*tries)),
+                    _ => (&mut waiting, Is::Waiting),
+                };
+                to.push(Row { path: path.clone(), is });
+            }
+        }
+        let count = uploading.len() + waiting.len();
+        let (top, tone) = self.top(count, unknown.len());
+        // An earlier version being on Google says nothing about the one still waiting.
+        let finished = self.finished.iter().filter(|f| !busy.contains(&(f.mount.as_str(), f.path.as_str()))).map(|f| Row {
+            path: f.path.clone(),
+            is: match f.outcome {
+                Outcome::OnGoogle => Is::OnGoogle(f.at),
+                Outcome::Unconfirmed => Is::NotConfirmed(f.at),
+            },
+        });
+        let mut rows: Vec<Row> = uploading.into_iter().chain(waiting).chain(unknown).chain(finished).collect();
+        let more = rows.len().saturating_sub(MOST);
+        rows.truncate(MOST);
+        Shown { top, tone, rows, more }
+    }
+
+    fn top(&self, count: usize, unknown: usize) -> (String, Tone) {
+        if self.lost {
+            return ("Can’t check uploads. Keep the originals".into(), Tone::Warn);
+        }
+        let blind = match self.unread.len() {
+            0 => None,
+            1 => Some("1 drive can’t be checked".to_string()),
+            n => Some(format!("{n} drives can’t be checked")),
+        };
+        let files = |n: usize, what: &str| if n == 1 { format!("1 file {what}") } else { format!("{n} files {what}") };
+        match (count, blind) {
+            (0, Some(blind)) => (blind, Tone::Warn),
+            (0, None) if !self.checked => ("Checking".into(), Tone::Quiet),
+            (0, None) if unknown > 0 => (files(unknown, "can’t be checked"), Tone::Warn),
+            (0, None) => ("No uploads waiting".into(), Tone::Quiet),
+            (n, None) => (files(n, "not on Google yet"), Tone::Warn),
+            (n, Some(blind)) => (format!("{}. {blind}", files(n, "not on Google yet")), Tone::Warn),
+        }
+    }
+}
+
+/// `when` turns a time into words.
+pub fn words(is: &Is, when: impl Fn(u64) -> String) -> String {
+    match is {
+        Is::Uploading { percent, seconds_left } => {
+            let done = percent.map_or("Uploading".into(), |p| format!("Uploading {p}%"));
+            seconds_left.map_or(done.clone(), |s| format!("{done}, {} left", time(s)))
+        }
+        Is::Retrying(1) => "Failed once, will retry".into(),
+        Is::Retrying(n) => format!("Failed {n} times, will retry"),
+        Is::Waiting => "Waiting to upload".into(),
+        Is::Unknown => "Unknown".into(),
+        Is::OnGoogle(at) => format!("On Google, {}", when(*at)),
+        Is::NotConfirmed(at) => format!("Not confirmed, {}", when(*at)),
+    }
+}
+
+/// The same words as `time` in ui/states.js.
+fn time(s: u64) -> String {
+    let near = |unit: u64| (s + unit / 2) / unit;
+    match s {
+        0..5 => "a few seconds".into(),
+        5..90 => format!("about {s} seconds"),
+        90..5400 => format!("about {} minutes", near(60)),
+        _ => format!("about {} hours", near(3600)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use skdrive_engine::buffer::Entry;
+
+    fn files(drive: &str, of: &[(&str, State)]) -> Message {
+        let files = of.iter().map(|(p, s)| (p.to_string(), Entry { size: 5, state: *s, modified: String::new() })).collect();
+        Message::Files { drive: drive.into(), files }
+    }
+    fn checked(read: &[&str], unread: &[&str]) -> Message {
+        let own = |a: &[&str]| a.iter().map(|s| s.to_string()).collect();
+        Message::Checked { read: own(read), unread: own(unread) }
+    }
+    fn done(path: &str, outcome: Outcome) -> Finished {
+        Finished { mount: "p".into(), path: path.into(), size: 5, outcome, at: 7 }
+    }
+    fn paths(s: &Shown) -> Vec<&str> {
+        s.rows.iter().map(|r| r.path.as_str()).collect()
+    }
+
+    #[test]
+    fn nothing_is_promised_before_the_first_check_or_after_the_link_is_lost() {
+        let mut p = Picture::default();
+        assert_eq!(p.shown().top, "Checking");
+        p.apply(files("p", &[("a", State::OnGoogle)]));
+        assert_eq!(p.shown().top, "Checking");
+        p.apply(checked(&["p"], &[]));
+        assert_eq!(p.shown().top, "No uploads waiting");
+        p.apply(Message::Finished { files: vec![done("a", Outcome::OnGoogle)] });
+        p.lost(Lost::Silent);
+        let s = p.shown();
+        assert_eq!((s.top.as_str(), s.tone, s.rows.len()), ("Can’t check uploads. Keep the originals", Tone::Warn, 0));
+    }
+
+    #[test]
+    fn it_lists_what_is_moving_first_and_an_older_upload_never_hides_a_new_one() {
+        let mut p = Picture::default();
+        p.apply(files("p", &[("a", State::Unknown), ("b", State::Waiting), ("c", State::Waiting), ("d", State::Waiting), ("e", State::OnGoogle)]));
+        let live = Live::from([
+            ("d".into(), Progress::Uploading { percent: Some(40), sent: 2, speed: None, seconds_left: Some(3) }),
+            ("c".into(), Progress::Retrying { tries: 2 }),
+        ]);
+        p.apply(Message::Progress { drive: "p".into(), files: live });
+        p.apply(Message::Finished { files: vec![done("e", Outcome::OnGoogle), done("b", Outcome::OnGoogle), done("f", Outcome::Unconfirmed)] });
+        p.apply(checked(&["p"], &[]));
+        let s = p.shown();
+        assert_eq!(paths(&s), ["d", "b", "c", "a", "e", "f"]);
+        assert_eq!(s.top, "3 files not on Google yet");
+        let said: Vec<_> = s.rows.iter().map(|r| words(&r.is, |at| at.to_string())).collect();
+        assert_eq!(said, ["Uploading 40%, a few seconds left", "Waiting to upload", "Failed 2 times, will retry", "Unknown", "On Google, 7", "Not confirmed, 7"]);
+    }
+
+    #[test]
+    fn a_drive_that_cant_be_read_is_named_and_its_old_files_are_not_believed() {
+        let mut p = Picture::default();
+        p.apply(files("p", &[("a", State::Waiting)]));
+        p.apply(files("q", &[("b", State::Waiting)]));
+        p.apply(checked(&["p"], &["q"]));
+        assert_eq!((p.shown().top.as_str(), paths(&p.shown())), ("1 file not on Google yet. 1 drive can’t be checked", vec!["a"]));
+        p.apply(files("p", &[]));
+        assert_eq!(p.shown().top, "1 drive can’t be checked");
+        // No longer watched at all.
+        p.apply(checked(&["p"], &[]));
+        assert_eq!(p.shown().top, "No uploads waiting");
+    }
+
+    #[test]
+    fn a_long_list_is_cut_but_all_of_it_is_counted() {
+        let names: Vec<_> = (0..100).map(|n| format!("{n:03}")).collect();
+        let mut p = Picture::default();
+        p.apply(files("p", &names.iter().map(|n| (n.as_str(), State::Waiting)).collect::<Vec<_>>()));
+        let s = p.shown();
+        assert_eq!((s.top.as_str(), s.rows.len(), s.more), ("100 files not on Google yet", MOST, 70));
+    }
+}

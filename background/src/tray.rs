@@ -1,5 +1,5 @@
-//! SKDrive's icon in the top bar. It shows whether files are uploading, a click opens the window, and a
-//! right-click shows a menu.
+//! SKDrive's icon in the top bar. It shows whether files are uploading, a click shows a panel of
+//! uploads, and a right-click a menu.
 //!
 //! GNOME's Status Icons extension shows only the older X11 kind of icon: a tiny window that asks
 //! the tray to take it in. Everything here is optional, so a failure only means there is no icon.
@@ -148,8 +148,11 @@ fn show(shared: &Shared, events: &Sender<Told>, unsent: &Unsent) -> Result<(), F
             Event::DestroyNotify(e) if Some(e.window) == icon => icon = None,
             Event::Expose(e) if Some(e.window) == icon && e.count == 0 => draw(&x, e.window, pictures())?,
             Event::ConfigureNotify(e) if Some(e.window) == icon => draw(&x, e.window, pictures())?,
-            Event::ButtonRelease(e) if Some(e.event) == icon && matches!(e.detail, 1 | 2) => window::open(),
-            Event::ButtonRelease(e) if Some(e.event) == icon && e.detail == 3 => menu([e.root_x.into(), e.root_y.into(), e.time.into()], events.clone(), unsent.clone()),
+            Event::ButtonRelease(e) if Some(e.event) == icon && matches!(e.detail, 1 | 3) => {
+                let which = if e.detail == 1 { "panel" } else { "menu" };
+                pop_up(which, [e.root_x.into(), e.root_y.into(), e.time.into()], events.clone(), unsent.clone());
+            }
+            Event::ButtonRelease(e) if Some(e.event) == icon && e.detail == 2 => window::open(),
             Event::KeyPress(e) if Some(e.event) == icon && OPEN_KEYS.contains(&e.detail) => window::open(),
             // The icon may go while it is being drawn.
             Event::Error(_) => {}
@@ -215,36 +218,46 @@ fn read(png: &[u8]) -> Result<Picture, Failure> {
     Ok(Picture { size: info.width as u16, bgrx })
 }
 
-/// Shows the menu beside the middle of the icon, or closes it if it is open. It is its own program
-/// because the toolkit that draws it would otherwise stay in memory all day.
-fn menu(place_and_time: [i64; 3], events: Sender<Told>, unsent: Unsent) {
+/// Shows the panel or the menu beside the middle of the icon, or closes the one that is open. They are
+/// their own program because the toolkit that draws them would otherwise stay in memory all day.
+fn pop_up(which: &'static str, place_and_time: [i64; 3], events: Sender<Told>, unsent: Unsent) {
     static OPEN: Mutex<Option<Child>> = Mutex::new(None);
-    let open_menu = || OPEN.lock().unwrap_or_else(PoisonError::into_inner);
-    let Ok(program) = env::current_exe().map(|me| me.with_file_name("skdrive-menu")) else { return };
-    if let Some(shown) = &mut *open_menu() {
+    let shown_now = || OPEN.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(shown) = &mut *shown_now() {
         let _ = shown.kill();
         return;
     }
+    let failed = move |why: &str| {
+        eprintln!("can't show the icon's {which}: {why}");
+        if which == "panel" {
+            window::open();
+        }
+    };
     let numbers = place_and_time.into_iter().chain([unsent() as i64]);
-    let started =
-        Command::new(program).args(numbers.map(|n| n.to_string())).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn();
+    let started = env::current_exe().and_then(|me| {
+        let mut program = Command::new(me.with_file_name("skdrive-menu"));
+        program.arg(which).args(numbers.map(|n| n.to_string())).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn()
+    });
     let mut shown = match started {
         Ok(shown) => shown,
-        Err(e) => return eprintln!("can't show the icon's menu: {e}"),
+        Err(e) => return failed(&e.to_string()),
     };
     let answer = shown.stdout.take();
-    *open_menu() = Some(shown);
+    *shown_now() = Some(shown);
     thread::spawn(move || {
         let mut chosen = String::new();
-        // Ends when the menu does.
+        // Ends when the panel or menu does.
         let _ = answer.map(|mut a| a.read_to_string(&mut chosen));
-        if let Some(mut shown) = open_menu().take() {
-            let _ = shown.wait();
-        }
+        let ended = shown_now().take().and_then(|mut shown| shown.wait().ok());
         match chosen.as_str() {
             "open" => window::open(),
             "exit" => drop(events.send(Told::Exit)),
-            _ => {}
+            // One closed by a second click has no code.
+            _ => {
+                if let Some(code) = ended.and_then(|e| e.code()).filter(|c| *c != 0) {
+                    failed(&format!("it ended with code {code}"));
+                }
+            }
         }
     });
 }
