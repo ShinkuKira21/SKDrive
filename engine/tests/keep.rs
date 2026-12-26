@@ -484,3 +484,36 @@ fn a_folder_shortcut_is_found_at_any_depth() {
     assert_eq!(google::shortcut_in(&b.mount, "p").unwrap(), None);
     assert_eq!(google::shortcut_in(&b.mount, "p/q").unwrap(), None);
 }
+
+#[test]
+#[ignore = "needs rclone and FUSE"]
+fn google_is_asked_what_a_folder_holds() {
+    let mut b = Box_::new();
+    let names = |b: &Box_, folder: &str| {
+        let found = google::names_in(&b.mount, folder, Duration::from_secs(20)).map_err(|_| ())?;
+        let mut n: Vec<_> = found.unwrap().into_iter().map(|n| (n.name, n.dir)).collect();
+        n.sort();
+        Ok::<_, ()>(n)
+    };
+    fs::create_dir_all(b.at("google/Work/old")).unwrap();
+    fs::create_dir_all(b.at("google/Apex")).unwrap();
+    for f in ["Work/ünï [1] & more.txt", "Work/old/x", "Apex/x", "top"] {
+        fs::write(b.at("google").join(f), "x").unwrap();
+    }
+    let has = |n: &[(&str, bool)]| Ok(n.iter().map(|(n, d)| (n.to_string(), *d)).collect::<Vec<_>>());
+    assert_eq!(names(&b, ""), has(&[("Apex", true), ("Work", true), ("top", false)]));
+    b.mount.hides = Some(vec!["/Apex/**".into(), "/Work/old/**".into()]);
+    assert_eq!(names(&b, ""), has(&[("Work", true), ("top", false)]));
+    assert_eq!(names(&b, "Work"), has(&[("ünï [1] & more.txt", false)]));
+    b.mount.hides = None;
+    assert_eq!(google::names_in(&b.mount, "", Duration::from_secs(20)).unwrap(), None);
+    b.mount.hides = Some(vec![]);
+    assert_eq!(names(&b, "nowhere"), Err(()));
+    fs::write(b.at("offline"), "").unwrap();
+    assert_eq!(names(&b, ""), Err(()));
+    fs::remove_file(b.at("offline")).unwrap();
+    fs::write(b.at("slow"), "").unwrap();
+    let begun = Instant::now();
+    assert!(google::names_in(&b.mount, "", Duration::from_millis(500)).is_err());
+    assert!(begun.elapsed() < Duration::from_secs(5));
+}

@@ -1,7 +1,7 @@
 //! Asks Google about files, and downloads and uploads them, by running rclone. Nothing here goes
 //! through the mount or its buffer, so an answer is about Google and not about this PC.
 use crate::{mounts::Mount, policy::millis};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
     fs,
@@ -128,6 +128,25 @@ pub fn shortcut_in(mount: &Mount, path: &str) -> io::Result<Option<String>> {
         return Ok(Some(path.into()));
     }
     Ok(folders(path, &["-R"])?.into_iter().find(Folder::is_shortcut).map(|f| format!("{path}/{}", f.path)))
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all(deserialize = "PascalCase"))]
+pub struct Named {
+    pub name: String,
+    #[serde(rename(deserialize = "IsDir", serialize = "dir"))]
+    pub dir: bool,
+}
+
+/// The names Google has in one folder, without asking the mount, whose own list can be minutes old. `None` when
+/// the mount hides files in a way that can't be followed. An error means nothing is known, never that it is empty.
+pub fn names_in(mount: &Mount, folder: &str, limit: Duration) -> io::Result<Option<Vec<Named>>> {
+    let Some(hides) = mount.hides_in(folder) else { return Ok(None) };
+    let begun = Instant::now();
+    let mut c = rclone(mount);
+    c.args(["lsjson", &inside(mount, folder), "--no-modtime", "--no-mimetype"]);
+    c.args(hides.iter().flat_map(|rule| ["--exclude", rule]));
+    Ok(Some(serde_json::from_slice(&run(&mut c, || begun.elapsed() < limit)?)?))
 }
 
 fn inside(mount: &Mount, path: &str) -> String {
