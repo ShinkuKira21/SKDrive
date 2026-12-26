@@ -47,7 +47,7 @@ const stateOf = i => i.dir ? picture.folder(place.drive, pathOf(i), i.listedAt) 
 const rows = () => shown ??= sorted(folder.items.filter(i => i.name.toLowerCase().includes(query.toLowerCase())), ...sort, stateOf);
 
 /* ---------- words for each state ---------- */
-const troubleText = (t, what) => ({
+const troubleText = (t, what, failed = 'couldn’t be opened') => ({
   disconnected: `${what} can’t be reached. The drive is disconnected`,
   slow: `The drive isn’t answering. Try again in a moment`,
   missing: `${what} isn’t there any more`,
@@ -55,12 +55,16 @@ const troubleText = (t, what) => ({
   no_room: `Not enough space on this PC to download ${what}. It needs ${size(t?.detail?.needed || 0)}, and ${size(t?.detail?.free || 0)} is free`,
   no_chooser: `${what} wasn’t opened. The list of apps couldn’t be shown`,
   no_code: `VS Code couldn’t open ${what}`,
-})[t?.kind] || `${what} couldn’t be opened. ${t?.detail || t || ''}`;
+  no_folders: 'The list of folders couldn’t be shown',
+  name_taken: `That name is already used in this folder. ${what} wasn’t renamed`,
+  bad_name: 'A name can’t be empty, contain a slash or be too long',
+  in_cloud: 'Choose a folder on this PC. Downloads can’t go into a cloud drive',
+})[t?.kind] || `${what} ${failed}. ${t?.detail || t || ''}`;
 
 function cell(i) {
   const say = (name, colour, text) => `<span class="flex items-center gap-1.5 ${colour}">${icon(name, 'text-base')}<span class="truncate tabular-nums">${text}</span></span>`;
   const busy = opening.get(keyOf(place.drive, pathOf(i)));
-  if (busy) return say(busy.percent === null ? 'arrow-square-out' : 'cloud-arrow-down', 'font-medium text-accent', busy.percent === null ? 'Opening' : `Downloading ${busy.percent}%`);
+  if (busy) return say(busy.percent === null ? busy.icon || 'arrow-square-out' : 'cloud-arrow-down', 'font-medium text-accent', busy.percent === null ? busy.text || 'Opening' : `Downloading ${busy.percent}%`);
   const s = stateOf(i);
   switch (s.is) {
     case 'some': return say('cloud-arrow-up', 'font-medium text-warn', `${s.waiting.toLocaleString()} not on Google`);
@@ -233,6 +237,7 @@ function drawMain() {
   l.onscroll = drawRows; l.onkeydown = listKeys;
   l.onfocus = () => { if (!cursor && l.matches(':focus-visible')) { cursor = rows()[0]; paint(); } };
   l.onclick = e => {
+    if (pressed && e.detail) return;
     const i = hit(e);
     if (!i) return choose([]);
     if (e.target.closest('[data-more]')) { const b = e.target.closest('[data-more]').getBoundingClientRect(); return showActions(i, b.right, b.bottom); }
@@ -242,6 +247,7 @@ function drawMain() {
   l.ondblclick = e => { const i = hit(e); if (i && !e.ctrlKey && !e.shiftKey && !e.target.closest('[data-pick],[data-more]')) open(i); };
   drawRows();
 }
+let pressed = 0; // the button that went down last: letting go of the right one can arrive as a left click
 const hit = e => { const r = e.target.closest('[data-id]'); return r && rows().find(i => i.id == r.dataset.id); };
 function choose(items) { selected = new Set(items); cursor = anchor = items.at(-1) || null; changed(); }
 function range(to) { const l = rows(), a = Math.max(0, l.indexOf(anchor || to)), b = l.indexOf(to); selected = new Set(l.slice(Math.min(a, b), Math.max(a, b) + 1)); cursor = to; changed(); }
@@ -267,8 +273,9 @@ function drawRows() {
   if (!l) return;
   const all = rows(), from = Math.max(0, Math.floor(l.scrollTop / ROW) - 5), to = Math.min(all.length, from + Math.ceil(l.clientHeight / ROW) + 11);
   $('rows').innerHTML = all.slice(from, to).map((i, n) => `<div id="row-${i.id}" data-id="${i.id}" role="option" aria-selected="${selected.has(i)}" aria-posinset="${from + n + 1}" aria-setsize="${all.length}" style="top:${(from + n) * ROW + PAD}px;height:${ROW - 2}px" class="${rowClass(i)}">
-      <span class="flex min-w-0 items-center gap-2.5"><button data-pick tabindex="-1" aria-label="Select ${esc(i.name)}" class="grid size-7 shrink-0 place-items-center text-2xl">${pick(i)}</button><span class="truncate" title="${esc(i.name)}">${esc(i.name)}</span></span>
+      <span class="flex min-w-0 items-center gap-2.5"><button data-pick tabindex="-1" aria-label="Select ${esc(i.name)}" class="grid size-7 shrink-0 place-items-center text-2xl">${pick(i)}</button>${renaming?.id === i.id ? '<span data-rename class="min-w-0 flex-1"></span>' : `<span class="truncate" title="${esc(i.name)}">${esc(i.name)}</span>`}</span>
       <span data-up class="min-w-0">${cell(i)}</span><span class="c-size text-mute tabular-nums">${i.dir ? '' : size(i.size)}</span><span class="c-date text-mute">${day(i.modified)}</span><button data-more tabindex="-1" aria-label="Actions for ${esc(i.name)}" class="grid size-7 place-items-center rounded-md text-lg text-mute opacity-0 group-hover/row:opacity-100 group-aria-selected/row:opacity-100 hover:bg-line hover:text-ink">${icon('dots-three')}</button></div>`).join('');
+  keepRenaming();
   markCursor();
 }
 function drawCells() {
@@ -291,13 +298,18 @@ function listKeys(e) {
   }
   if (e.altKey || e.metaKey) return;
   const all = rows(), at = all.indexOf(cursor), page = Math.max(1, Math.floor(e.currentTarget.clientHeight / ROW) - 1);
-  if (e.ctrlKey) { if (e.key === 'a') { e.preventDefault(); selected = new Set(all); changed(); } return; }
+  if (e.ctrlKey) {
+    if (e.key === 'a') { e.preventDefault(); selected = new Set(all); changed(); }
+    if (e.key === 'd') { e.preventDefault(); save([...selected]); }
+    return;
+  }
   const to = { ArrowDown: selected.size || at > 0 ? at + 1 : Math.max(at, 0), ArrowUp: Math.max(at, 1) - 1, Home: 0, End: all.length - 1, PageDown: at + page, PageUp: at - page }[e.key];
   if (to !== undefined) { const i = all[Math.max(0, Math.min(all.length - 1, to))]; reveal(i); e.shiftKey ? range(i) : choose([i]); }
   else if (e.key === 'Backspace') goUp();
   else if (e.key === 'Escape') choose([]);
   else if (e.key === ' ' && cursor) { selected.has(cursor) ? selected.delete(cursor) : selected.add(cursor); anchor = cursor; changed(); }
   else if (e.key === 'Enter' && selected.size === 1) open([...selected][0]);
+  else if (e.key === 'F2' && selected.size === 1) startRenaming([...selected][0]);
   else return;
   e.preventDefault();
 }
@@ -318,7 +330,77 @@ async function openOutside(kind, path, what) {
   catch (t) { toast(t?.kind === 'no_app' ? `No ${kind === 'terminal' ? 'terminal' : 'file explorer'} could be opened. You can choose one in Settings` : troubleText(t, what)); }
 }
 function shownOpening() { drawCells(); drawPanel(); }
-listen('downloading', ({ payload: p }) => { const key = keyOf(p.drive, p.path); if (opening.has(key)) { opening.set(key, { percent: p.percent }); shownOpening(); } });
+listen('downloading', ({ payload: p }) => { const key = keyOf(p.drive, p.path); if (opening.has(key)) { opening.set(key, { ...opening.get(key), percent: p.percent }); shownOpening(); } });
+
+/* ---------- downloading and renaming ---------- */
+/** Lists the folder again after SKDrive changed something in it. */
+async function relist(at, select) {
+  const here = () => place.view === 'files' && place.drive === at.drive && place.path === at.path;
+  while (refreshing) await new Promise(r => setTimeout(r, 50));
+  if (here()) await refresh();
+  const i = here() && select !== undefined && rows().find(r => r.name === select);
+  if (i) { choose([i]); reveal(i); }
+}
+/** Copies items to the desktop, or to a folder picked in the system's own list. */
+async function save(items, choose = false) {
+  const drive = place.drive, paths = items.map(pathOf), keys = paths.map(p => keyOf(drive, p)), what = items.length === 1 ? items[0].name : plural(items.length, 'item');
+  if (!items.length || keys.some(k => opening.has(k))) return;
+  for (const k of keys) opening.set(k, { percent: null, text: choose ? 'Choosing a folder' : 'Preparing download', icon: 'download-simple', saving: !choose });
+  shownOpening();
+  try {
+    const done = await invoke('download', { drive, paths, choose });
+    if (done) {
+      const { folder, names, online } = done, left = online ? `${plural(online, 'Google document')} can’t be downloaded from here. Use Google’s website for ${online === 1 ? 'it' : 'them'}` : '';
+      const as = items.length === 1 && names[0] !== what ? ` as ${names[0]}` : '';
+      toast([names.length ? `Downloaded ${items.length === 1 ? what : plural(names.length, 'item')} to ${folder}${as}` : '', left].filter(Boolean).join('. '));
+    }
+  } catch (t) { toast(troubleText(t, what, 'couldn’t be downloaded')); }
+  for (const k of keys) opening.delete(k);
+  shownOpening();
+}
+
+let renaming = null, moving = false; // the item being renamed, and whether its box is being put back after a redraw
+const box = Object.assign(document.createElement('input'), { className: 'w-full rounded border border-accent bg-bg px-1.5 py-0.5 text-ink outline-none', spellcheck: false });
+box.setAttribute('aria-label', 'New name');
+function startRenaming(i) {
+  if (opening.has(keyOf(place.drive, pathOf(i)))) return;
+  choose([i]); reveal(i);
+  renaming = i; box.value = i.name; box.readOnly = false;
+  drawRows();
+  const dot = i.name.lastIndexOf('.');
+  box.focus(); box.setSelectionRange(0, i.dir || dot < 1 ? i.name.length : dot);
+}
+/** Rows are redrawn as things change, so the box is moved into the new row with its text and caret. */
+function keepRenaming() {
+  if (!renaming) return;
+  const slot = $('rows').querySelector('[data-rename]'), caret = [box.selectionStart, box.selectionEnd];
+  if (!slot) { renaming = null; return; }
+  moving = true; slot.append(box); box.focus(); box.setSelectionRange(...caret); moving = false;
+}
+function stopRenaming() {
+  if (!renaming) return;
+  renaming = null; drawRows(); $('list')?.focus({ focusVisible: false });
+}
+async function finishRenaming() {
+  const i = renaming, at = place, path = pathOf(i), key = keyOf(at.drive, path), name = box.value.trim();
+  if (name === i.name) return stopRenaming();
+  if (!name || name.includes('/')) return toast(troubleText({ kind: 'bad_name' }));
+  if (folder.items.some(o => o.name === name)) return toast(troubleText({ kind: 'name_taken' }, i.name));
+  stopRenaming();
+  opening.set(key, { percent: null, text: 'Renaming', icon: 'pencil-simple' }); shownOpening();
+  let done;
+  try { await invoke('rename_item', { drive: at.drive, path, name }); done = name; }
+  catch (t) { toast(troubleText(t, i.name, 'couldn’t be renamed')); }
+  opening.delete(key); shownOpening();
+  await relist(at, done);
+}
+box.onblur = () => { if (!moving && document.hasFocus()) stopRenaming(); };
+for (const kind of ['mousedown', 'click', 'dblclick', 'contextmenu']) box.addEventListener(kind, e => e.stopPropagation());
+box.onkeydown = e => {
+  e.stopPropagation();
+  if (e.key === 'Enter' && !e.isComposing) finishRenaming(); else if (e.key === 'Escape') stopRenaming(); else return;
+  e.preventDefault();
+};
 
 /* ---------- details ---------- */
 /** The item whose Open menu is showing. */
@@ -347,7 +429,8 @@ function drawPanel() {
   const busy = one && opening.get(keyOf(place.drive, pathOf(one)));
   if (!one || busy || menuFor !== keyOf(place.drive, pathOf(one))) menuFor = null;
   const html = `<div class="flex items-center gap-3 p-5">${icon(t[1], `text-4xl ${t[2]}`, true)}<div class="min-w-0 flex-1"><h2 class="text-[15px] leading-snug font-semibold break-words">${esc(title)}</h2><p class="text-mute">${about}</p></div></div>
-    ${one || !items.length ? `<div class="relative flex gap-2 px-5 pb-5">${busy && busy.percent !== null ? '<button class="btn flex-1" data-act="stop">Stop downloading</button>' : one ? openButton(one) : '<button class="btn btn-main flex-1" data-act="open">Open</button>'}<button class="btn flex-1" data-act="terminal">Open in Terminal</button></div>` : ''}
+    ${one || !items.length ? `<div class="relative flex gap-2 px-5 pb-5">${busy && (busy.percent !== null || busy.saving) ? '<button class="btn flex-1" data-act="stop">Stop</button>' : one ? openButton(one) : '<button class="btn btn-main flex-1" data-act="open">Open</button>'}<button class="btn flex-1" data-act="terminal">Open in Terminal</button></div>` : ''}
+    ${items.length ? `<div class="flex gap-2 px-5 pb-5 ${one ? '-mt-3' : ''}"><button class="btn flex-1" data-act="save" ${busy ? 'disabled' : ''}>Download</button>${one ? `<button class="btn flex-1" data-act="rename" ${busy ? 'disabled' : ''}>Rename</button>` : ''}</div>` : ''}
     <section class="border-t border-line p-5" aria-label="Upload status">${statusBox(items)}</section>
     ${one ? `<dl class="border-t border-line p-5"><dt class="text-xs text-mute">Modified</dt><dd>${one.modified ? new Date(one.modified).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : 'Unknown'}</dd></dl>` : items.length ? '' : '<p class="border-t border-line p-5 text-mute">Click a file or folder to see its details. Double-click to open it.</p>'}`;
   if (p.dataset.now === html) return;
@@ -358,6 +441,8 @@ function drawPanel() {
 $('panel').onclick = e => {
   const act = e.target.closest('[data-act]')?.dataset.act, i = [...selected][0];
   const path = i ? pathOf(i) : place.path, what = i?.name || base(place.path) || driveNow()?.label || 'The drive';
+  if (act === 'save') return save([...selected]);
+  if (act === 'rename') return startRenaming(i);
   if (act === 'open') i && !i.dir ? open(i) : openOutside('files', path, what);
   if (act === 'terminal') openOutside('terminal', path, what);
   if (act === 'more') showMenu(!menuFor, true);
@@ -370,18 +455,21 @@ let actions = null; // what each button in the menu does, while it is showing
 const explorer = () => { const f = apps?.files, id = localStorage.getItem('files-app'); return f?.list.find(a => a.id === id)?.name || f?.standard || 'File Explorer'; };
 /** For an item, or for the open folder when there is none. */
 function showActions(i, x, y) {
-  if (i) choose([i]);
+  const several = i && selected.size > 1 && selected.has(i) && [...selected];
+  if (i && !several) choose([i]);
   const path = i ? pathOf(i) : place.path, what = i?.name || base(path) || driveNow()?.label || 'The drive', busy = i && opening.has(keyOf(place.drive, path));
   const stop = ['stop', 'Stop downloading', '', () => invoke('stop_opening', { drive: place.drive, path })];
   const files = text => ['folder-open', `${text} in ${esc(explorer())}`, '', () => openOutside('files', path, what)], terminal = ['terminal-window', 'Open in Terminal', '', () => openOutside('terminal', path, what)];
   const code = hasCode && !busy && ['code', 'Open with VS Code', '', () => open(i || { name: '', dir: true }, 'code', what)];
-  const groups = !i ? [[files('Open'), terminal, code], [['arrow-clockwise', 'Refresh', 'F5', refresh]]]
-    : i.dir ? [[['folder', 'Open in SKDrive', 'Enter', () => open(i)], files('Open'), terminal, code]]
-      : [busy ? [stop] : [['arrow-square-out', 'Open', 'Enter', () => open(i)], ['app-window', 'Open with…', '', () => open(i, 'chooser')], code], [files('Show Folder'), terminal]];
+  const keep = items => [['download-simple', 'Download to Desktop', 'Ctrl+D', () => save(items)], ['folder-simple', 'Download to…', '', () => save(items, true)]];
+  const change = i && !busy && [...keep([i]), ['pencil-simple', 'Rename', 'F2', () => startRenaming(i)]];
+  const groups = several ? [keep(several)] : !i ? [[files('Open'), terminal, code], [['arrow-clockwise', 'Refresh', 'F5', refresh]]]
+    : i.dir ? [[['folder', 'Open in SKDrive', 'Enter', () => open(i)], files('Open'), terminal, code], change || []]
+      : [busy ? [stop] : [['arrow-square-out', 'Open', 'Enter', () => open(i)], ['app-window', 'Open with…', '', () => open(i, 'chooser')], code], [files('Show Folder'), terminal], change || []];
   actions = groups.flat().filter(Boolean);
   const m = $('menu');
-  m.innerHTML = groups.map(g => g.filter(Boolean).map(a => `<button role="menuitem" tabindex="-1" class="menu-item" data-n="${actions.indexOf(a)}">${icon(a[0], 'text-lg text-mute')}<span class="flex-1 truncate">${a[1]}</span>${a[2] && `<kbd class="font-sans text-xs text-mute">${a[2]}</kbd>`}</button>`).join('')).join('<div role="separator" class="mx-2 my-1 h-px bg-line"></div>');
-  m.setAttribute('aria-label', `Actions for ${what}`);
+  m.innerHTML = groups.filter(g => g.length).map(g => g.filter(Boolean).map(a => `<button role="menuitem" tabindex="-1" class="menu-item" data-n="${actions.indexOf(a)}">${icon(a[0], 'text-lg text-mute')}<span class="flex-1 truncate">${a[1]}</span>${a[2] && `<kbd class="font-sans text-xs text-mute">${a[2]}</kbd>`}</button>`).join('')).join('<div role="separator" class="mx-2 my-1 h-px bg-line"></div>');
+  m.setAttribute('aria-label', `Actions for ${several ? plural(several.length, 'item') : what}`);
   m.classList.remove('hidden');
   m.style.left = `${Math.max(8, Math.min(x, innerWidth - m.offsetWidth - 8))}px`; m.style.top = `${Math.max(8, Math.min(y, innerHeight - m.offsetHeight - 8))}px`;
   m.querySelector('button').focus({ focusVisible: false });
@@ -407,7 +495,7 @@ $('main').oncontextmenu = e => {
   showActions(hit(e) || null, e.clientX, e.clientY);
 };
 // Not pointerdown: that is only sent for the first of several buttons held down.
-addEventListener('mousedown', e => { if (e.button > 2 || !$('menu').contains(e.target)) hideActions(); }, true);
+addEventListener('mousedown', e => { pressed = e.button; if (e.button > 2 || !$('menu').contains(e.target)) hideActions(); }, true);
 addEventListener('resize', () => hideActions()); addEventListener('blur', () => hideActions());
 
 /* ---------- transfers ---------- */

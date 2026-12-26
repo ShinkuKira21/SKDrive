@@ -122,14 +122,17 @@ chosen to begin with, and names the app when it can. If a chosen app is removed,
 
 ## Right-click menu
 
-Built so far, on 26 December 2026: every way to open. Download, Policy, Rename and Delete join the menu when they
+Built so far, on 26 December 2026: every way to open, Download and Rename. Policy and Delete join the menu when they
 are built.
 
 | Right-click on | Menu |
 | --- | --- |
 | A folder | Open in SKDrive (Enter), Open in the file explorer, Open in Terminal, Open with VS Code |
 | A file | Open (Enter), Open with…, Open with VS Code, then the folder it is in: Show Folder in the file explorer, Open in Terminal |
+| Several selected items | Download to Desktop, Download to… |
 | Empty space | The open folder: Open in the file explorer, Open in Terminal, Open with VS Code, Refresh (F5) |
+
+The menus for a file and for a folder end with Download to Desktop, Download to… and Rename.
 
 The file explorer is named, such as Open in Files. While a file is downloading to be opened, its menu offers only
 Stop downloading and the choices for its folder. Showing a file's folder does not select the file there yet.
@@ -139,12 +142,12 @@ button at the end of each row opens the same menu.
 
 | Action | Behaviour |
 | --- | --- |
-| Download to Desktop | Copies the file or folder to the desktop. The arrow offers "Choose folder". Free space is checked first. |
+| Download to Desktop (Ctrl+D) | Copies the files and folders to the desktop. Download to… asks for a folder first. See [Download](#download). |
 | Open with… | Shows the system's app chooser for one file. A file that is not on this PC downloads first. |
 | Open with VS Code | Opens the file or folder. Shown only when VS Code is installed. A file that is not on this PC downloads first, and saving it starts an upload. |
 | Open with Files | Opens a folder in the file explorer chosen in Settings, or opens the folder a file is in with that file selected. The menu shows the file explorer's name, such as Files on GNOME, or "File Explorer" when the name can't be read. Not available while the drive is disconnected. |
 | Policy | The choices below, with a tick on the current one. |
-| Rename (F2) | Edits the name in the list. Refuses a name already used in that folder. |
+| Rename (F2) | Edits the name in the list. Enter saves and Esc cancels. Refuses a name already used in that folder. |
 | Delete (Del) | Always asks first. |
 
 Changes made in the file explorer skip SKDrive's own questions, such as the one before Delete.
@@ -154,6 +157,25 @@ to check.
 Opening a folder in GNOME Files downloads its pictures to make thumbnails, even with its thumbnail setting on
 local files only. Checked on 26 December 2026 with GNOME Files and four small pictures on a test rclone mount.
 SKDrive's own list never downloads files.
+
+### Download
+
+- Free space is checked for the whole download before it starts, both where it is going and in the buffer.
+- Nothing is ever overwritten. If the name is taken, the copy gets a number, such as Report (1).pdf.
+- Each file or folder appears under its own name only once all of it is there. Stopping or failing
+  leaves nothing behind for that item. A forced shutdown can leave a hidden `.skdrive-….part` behind.
+- It can't go into a cloud drive, because that would be an upload.
+- Google Docs, Sheets and Slides can come out of the drive empty. They are left out, and the message says so.
+
+### Rename and Delete
+
+- Both can be used while a file is waiting to upload. On a test rclone mount, a renamed file or folder
+  uploaded under its new name, and a deleted file was never uploaded.
+- rclone can't refuse to overwrite by itself, so SKDrive looks for the new name just before renaming.
+- SKDrive says something is renamed or deleted only after looking again to see that it is.
+- A folder's files are deleted one at a time, so each one goes into Google's Trash by itself.
+- SKDrive can't tell whether a folder is shared: the mount doesn't say, and it doesn't read
+  rclone's configuration. So the Delete question always says that other people may lose it too.
 
 The Delete question names the item, says that it is removed from the cloud and not only from
 this PC, and warns when the item has not finished uploading. If other people can see the folder, it

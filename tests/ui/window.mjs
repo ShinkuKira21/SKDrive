@@ -3,7 +3,7 @@
 //   cargo build -p skdrive --bins --examples && cargo build -p skdrive-engine --example link && node tests/ui/window.mjs [SCREENSHOT_FOLDER]
 // Needs rclone, FUSE, weston and WebKitWebDriver.
 import { spawn, execFileSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, statSync, copyFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, statSync, copyFileSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import assert from 'node:assert/strict';
@@ -153,7 +153,7 @@ try {
   const toasts = () => js(`return document.getElementById('toasts').innerText`), focus = () => js(`return document.activeElement.innerText || document.activeElement.dataset.act`);
   await check('a file no app knows opens the app chooser, and says so if there is none', async () => {
     await click('Budget.ods', 2); await says('no chooser', toasts, /Budget.ods wasn’t opened. The list of apps couldn’t be shown/);
-    start(join(repo, 'target/debug/examples/chooser'), [at('asked')]); await sleep(500); await js(`document.getElementById('toasts').replaceChildren()`);
+    start(join(repo, 'target/debug/examples/chooser'), [at('asked'), at('Picked folder')]); await sleep(500); await js(`document.getElementById('toasts').replaceChildren()`);
     await click('Budget.ods', 2); await until('the chooser', () => lines('asked') === `${at('Demo Drive/Budget.ods')} ask=true\n`);
     await upload('Budget.ods', /Nothing waiting|On Google/); assert.equal(await toasts(), '', 'closing the chooser is not an error');
   });
@@ -193,11 +193,12 @@ try {
     const right = async (x, y) => wd('POST', `/session/${id}/actions`, { actions: [{ type: 'pointer', id: 'm', parameters: { pointerType: 'mouse' }, actions: [{ type: 'pointerMove', x, y, duration: 0 }, { type: 'pointerDown', button: 2 }, { type: 'pointerUp', button: 2 }] }] });
     const on = async name => { const r = await until(name, () => row(name)); await right(r.x, r.y); }, pick = name => js(`[...document.querySelectorAll('#menu [role=menuitem]')].find(e => e.querySelector('span').innerText === arguments[0]).click()`, name);
     const gone = () => js(`return document.getElementById('menu').classList.contains('hidden')`), inside = () => js(`const b=document.getElementById('menu').getBoundingClientRect(); return b.left>=0&&b.top>=0&&b.right<=innerWidth&&b.bottom<=innerHeight`);
-    await click('Budget.ods'); await on('Documents'); assert.deepEqual(await items(), ['Open in SKDrive', 'Open in Test Files', 'Open in Terminal', 'Open with VS Code']);
+    const change = ['Download to Desktop', 'Download to…', 'Rename'];
+    await click('Budget.ods'); await on('Documents'); assert.deepEqual(await items(), ['Open in SKDrive', 'Open in Test Files', 'Open in Terminal', 'Open with VS Code', ...change]);
     assert.equal((await row('Documents')).on, 'true'); assert.equal((await row('Budget.ods')).on, 'false'); assert(await inside()); await shot('12-right-click');
     await pick('Open in Terminal'); await until('the terminal', () => last() === `default terminal|${at('Demo Drive/Documents')}|`); assert(await gone());
     await on('Documents'); await pick('Open in Test Files'); await until('the explorer', () => last().endsWith(`|file://${at('Demo%20Drive/Documents')}`));
-    await on('Report 10.pdf'); assert.deepEqual(await items(), ['Open', 'Open with…', 'Open with VS Code', 'Show Folder in Test Files', 'Open in Terminal']); await shot('13-right-click-file');
+    await on('Report 10.pdf'); assert.deepEqual(await items(), ['Open', 'Open with…', 'Open with VS Code', 'Show Folder in Test Files', 'Open in Terminal', ...change]); await shot('13-right-click-file');
     await pick('Show Folder in Test Files'); await until('its folder', () => last().endsWith(`|file://${at('Demo%20Drive')}`));
     await on('Report 10.pdf'); await pick('Open with VS Code'); await until('VS Code', () => lines('in-code').endsWith('/Report 10.pdf\n')); await upload('Report 10.pdf', /Nothing waiting|On Google/);
     await on('Report 10.pdf'); await type(KEY.esc); assert(await gone()); await type(KEY.down); assert.equal(await js(`return document.activeElement.id`), 'list', 'the list has the keyboard again');
@@ -206,6 +207,30 @@ try {
     await click('Report 2.pdf'); await js(`document.getElementById('list').dispatchEvent(new KeyboardEvent('keydown', { key: 'ContextMenu', bubbles: true, cancelable: true }))`); assert.equal((await items())[0], 'Open'); await click('Documents'); assert(await gone(), 'clicking elsewhere closes it');
     await js(`document.querySelector('[data-more]').click()`); assert.equal((await items())[0], 'Open in SKDrive'); assert(await inside()); await type(KEY.esc);
     await right(970, 750); assert(await inside(), 'it fits in the corner'); await type(KEY.esc);
+    await click('Budget.ods'); await click('Report 2.pdf', 1, KEY.ctrl); await on('Budget.ods'); assert.deepEqual(await items(), ['Download to Desktop', 'Download to…']); assert.equal((await row('Report 2.pdf')).on, 'true', 'both stay selected'); await type(KEY.esc);
+  });
+  const clear = () => js(`document.getElementById('toasts').replaceChildren()`), key = (key, more = {}) => js(`document.getElementById('list').dispatchEvent(new KeyboardEvent('keydown', { key: arguments[0], bubbles: true, cancelable: true, ...arguments[1] }))`, key, more), same = (a, b) => assert(readFileSync(at(a)).equals(readFileSync(at(b))), `${a} differs from ${b}`);
+  await check('Download copies files and folders whole, keeps what is there, and can be stopped', async () => {
+    const desktop = () => readdirSync(at('home/Desktop')).sort(); await clear();
+    await click('Report 2.pdf'); await press('#panel [data-act=save]'); await says('done', toasts, 'Downloaded Report 2.pdf to Desktop'); same('home/Desktop/Report 2.pdf', 'remote/Report 2.pdf');
+    writeFileSync(at('home/Desktop/Report 2.pdf'), 'mine'); await clear(); await key('d', { ctrlKey: true }); await says('a new name', toasts, 'Downloaded Report 2.pdf to Desktop as Report 2 (1).pdf'); assert.equal(readFileSync(at('home/Desktop/Report 2.pdf'), 'utf8'), 'mine');
+    await clear(); await click('Documents'); await click('Pictures', 1, KEY.ctrl); await press('#panel [data-act=save]'); await says('both', toasts, 'Downloaded 2 items to Desktop', 20000); same('home/Desktop/Pictures/Holiday/beach.jpg', 'remote/Pictures/Holiday/beach.jpg'); assert.equal(readdirSync(at('home/Desktop/Documents')).length, 2);
+    put('Slow.bin', 12e6); await until('it is listed', async () => { await key('F5'); return row('Slow.bin'); }); await clear(); await click('Slow.bin'); await key('d', { ctrlKey: true }); await upload('Slow.bin', /Downloading \d+%/); await shot('14-downloading'); assert(!desktop().includes('Slow.bin'), 'it has no name until it is whole');
+    await press('#panel [data-act=stop]'); await says('stopped', toasts, 'Download stopped'); await until('nothing left behind', () => !desktop().some(n => n.endsWith('.part'))); assert.deepEqual(desktop(), ['Documents', 'Pictures', 'Report 2 (1).pdf', 'Report 2.pdf']);
+    mkdirSync(at('Picked folder')); await clear(); await click('Budget.ods'); await js(`document.querySelector('[aria-selected=true] [data-more]').click()`); await js(`[...document.querySelectorAll('#menu [role=menuitem]')].find(e => e.innerText.includes('Download to…')).click()`); await says('the picked folder', toasts, 'Downloaded Budget.ods to Picked folder'); same('Picked folder/Budget.ods', 'remote/Budget.ods');
+    put('Plan.docx', 0); await until('it is listed', async () => { await key('F5'); return row('Plan.docx'); }); await clear(); await click('Plan.docx'); await key('d', { ctrlKey: true }); await says('why not', toasts, /1 Google document can’t be downloaded/);
+  });
+  await check('Rename works in the list, refuses a used name, and follows a file that is uploading', async () => {
+    const typed = () => js(`return document.activeElement.ariaLabel === 'New name' ? document.activeElement.value.slice(document.activeElement.selectionStart, document.activeElement.selectionEnd) : null`);
+    const f2 = async name => { await click(name); await type(['\uE032']); await until('the box', typed); };
+    // The driver types capitals as small letters, so the name is put in directly.
+    const save = async name => { await js(`document.activeElement.value = arguments[0]`, name); await type(KEY.enter); };
+    await f2('Plan.docx'); assert.equal(await typed(), 'Plan', 'the ending stays'); await shot('15-renaming'); await type('Idea'); await type(KEY.esc); assert.equal(await js(`return document.activeElement.id`), 'list'); assert((await names()).includes('Plan.docx'));
+    await clear(); await f2('Plan.docx'); await save('Report 2.pdf'); await says('it is used', toasts, /already used/); assert.equal(await js(`return document.activeElement.ariaLabel`), 'New name'); assert(existsSync(at('remote/Plan.docx')));
+    await type(KEY.esc); await f2('Plan.docx'); await save('My <b>plan.docx'); await until('the new name', async () => (await row('My <b>plan.docx'))?.on === 'true'); assert(existsSync(at('remote/My <b>plan.docx')) && !existsSync(at('remote/Plan.docx')));
+    await click('Pictures'); await press('#panel [data-act=rename]'); await until('the box', typed); await save('Photos'); await until('the folder', () => row('Photos')); assert(existsSync(at('remote/Photos/Holiday/beach.jpg')));
+    writeFileSync(at('moving'), Buffer.alloc(18e6, 5)); copyFileSync(at('moving'), at('Demo Drive/Moving.bin')); await until('it is listed', async () => { await key('F5'); return row('Moving.bin'); }); await upload('Moving.bin', /Uploading \d/); await f2('Moving.bin'); await save('Moved.bin');
+    await until('the new name', () => row('Moved.bin')); await upload('Moved.bin', 'On Google', 25000); same('remote/Moved.bin', 'moving'); assert(!existsSync(at('remote/Moving.bin')), 'the old name is gone');
   });
   await check('10,000 files stay quick, with few rows drawn', async () => {
     const t = Date.now(); await click('Large folder', 2); await until('the list', async () => (await heading()) === 'Large folder' && (await names()).length); const took = Date.now() - t;
@@ -216,7 +241,7 @@ try {
   });
   await check('light and dark, and a narrow window', async () => {
     await press('#nav-settings'); await says('settings', main, /gdrive-broken.service/);
-    for (const t of ['light', 'dark']) { await js(`document.querySelector('[value=${t}]').click()`); assert.equal(await js(`return document.documentElement.dataset.theme`), t); if (t === 'light') { await press('#back'); await until('rows', async () => (await names()).length); await click('Report 2.pdf'); await upload('Report 2.pdf', 'Nothing waiting'); await shot('6-light'); await press('#nav-settings'); } }
+    for (const t of ['light', 'dark']) { await js(`document.querySelector('[value=${t}]').click()`); assert.equal(await js(`return document.documentElement.dataset.theme`), t); if (t === 'light') { await press('#back'); await until('rows', async () => (await names()).length); await click('Report 2.pdf'); await upload('Report 2.pdf', /Nothing waiting|On Google/); await shot('6-light'); await press('#nav-settings'); } }
     await press('#back'); await wd('POST', `/session/${id}/window/rect`, { width: 640, height: 600 }); await sleep(500); await until('the upload column', async () => (await row('Film.mp4')).up); assert.equal(await js(`return document.getElementById('panel').offsetWidth`), 0);
     assert.equal(await js(`return document.documentElement.scrollWidth > innerWidth`), false); await shot('7-narrow'); await wd('POST', `/session/${id}/window/rect`, { width: 1280, height: 760 });
   });

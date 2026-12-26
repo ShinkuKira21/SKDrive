@@ -8,6 +8,9 @@
 .ph.ph-folder::before { content: "\e24a"; }
 .ph.ph-arrow-clockwise::before { content: "\e036"; }
 .ph.ph-stop::before { content: "\e46c"; }
+.ph.ph-download-simple::before { content: "\e20c"; }
+.ph.ph-folder-simple::before { content: "\e25a"; }
+.ph.ph-pencil-simple::before { content: "\e3b4"; }
 .ph.ph-app-window::before { content: "\e5da"; }
 .ph.ph-code::before { content: "\e1bc"; }
 .ph.ph-arrow-left::before { content: "\e058"; }

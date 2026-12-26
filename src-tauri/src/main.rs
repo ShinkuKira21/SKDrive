@@ -2,9 +2,11 @@
 //! and where the upload states come from in docs/feats/upload-status/design-window-link.md.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod apps;
+mod change;
 mod chooser;
 mod files;
 mod instance;
+mod save;
 
 use apps::Kind;
 use files::{Item, Trouble};
@@ -195,6 +197,81 @@ async fn open_file(app: AppHandle, drive: String, path: String, with: With) -> R
     .await
 }
 
+/// What a download came to.
+#[derive(Serialize)]
+struct Saved {
+    /// The folder's name, for the message.
+    folder: String,
+    /// The names the items were given there.
+    names: Vec<String>,
+    /// Google documents that were left out.
+    online: usize,
+}
+
+/// Copies files and folders to the desktop, or to a folder the person picks. `None` means they
+/// closed the folder list. The page can never name a folder itself.
+#[tauri::command]
+async fn download(app: AppHandle, drive: String, paths: Vec<String>, choose: bool) -> Result<Option<Saved>, Trouble> {
+    away(move || {
+        let state = app.state::<App>();
+        let mount = state.mount(&drive)?;
+        let to = if choose {
+            let Some(to) = chooser::pick_folder("Download to")? else { return Ok(None) };
+            to
+        } else {
+            let to = app.path().desktop_dir().unwrap_or_else(|_| Path::new(&Folders::from_env().home).join("Desktop"));
+            std::fs::create_dir_all(&to)?;
+            to
+        };
+        let real = std::fs::canonicalize(&to)?;
+        if lock(&state.mounts).iter().any(|m| real.starts_with(&m.path)) {
+            return Err(Trouble::InCloud);
+        }
+        if !is_connected(&mount.path) {
+            return Err(Trouble::Disconnected);
+        }
+        let stop = Arc::new(AtomicBool::new(false));
+        let keys: Vec<_> = paths.iter().map(|p| (drive.clone(), p.clone())).collect();
+        {
+            let mut opening = lock(&state.opening);
+            if keys.iter().any(|k| opening.contains_key(k)) {
+                return Err(Trouble::Other("It is already downloading".into()));
+            }
+            // Stopping any of them stops the whole download.
+            opening.extend(keys.iter().map(|k| (k.clone(), stop.clone())));
+        }
+        let done = save_all(&app, &mount, &paths, &to, &stop);
+        lock(&state.opening).retain(|k, _| !keys.contains(k));
+        let (names, online) = done?;
+        let folder = to.file_name().map_or_else(|| "/".into(), |n| n.to_string_lossy().into_owned());
+        Ok(Some(Saved { folder, names, online }))
+    })
+    .await
+}
+
+fn save_all(app: &AppHandle, mount: &Mount, paths: &[String], to: &Path, stop: &AtomicBool) -> Result<(Vec<String>, usize), Trouble> {
+    let look = |p: &String| save::Item::look(files::within(&mount.path, p)?, p.clone(), stop);
+    let items = paths.iter().map(look).collect::<Result<Vec<_>, _>>()?;
+    let missing = items.iter().map(|i| i.missing(&buffered(&mount.meta_root, &i.path))).sum();
+    save::check_room(to, items.iter().map(save::Item::size).sum(), &buffered(&mount.meta_root, ""), missing)?;
+    let mut names = vec![];
+    for i in items.iter().filter(|i| !i.is_only_online()) {
+        names.push(i.save(to, stop, |percent| {
+            let _ = app.emit("downloading", Downloading { drive: mount.id.clone(), path: i.path.clone(), percent });
+        })?);
+    }
+    Ok((names, items.iter().map(|i| i.online).sum()))
+}
+
+#[tauri::command]
+async fn rename_item(app: AppHandle, drive: String, path: String, name: String) -> Result<(), Trouble> {
+    away(move || {
+        let mount = app.state::<App>().mount(&drive)?;
+        change::rename(&mount.path, &path, &name, || is_connected(&mount.path))
+    })
+    .await
+}
+
 #[tauri::command]
 fn stop_opening(state: State<App>, drive: String, path: String) {
     if let Some(stop) = lock(&state.opening).get(&(drive, path)) {
@@ -268,7 +345,7 @@ fn main() {
     let Some(_only) = instance::claim() else { return };
     tauri::Builder::default()
         .manage(App::default())
-        .invoke_handler(tauri::generate_handler![drives, list, open_file, stop_opening, installed_apps, open_outside, follow_uploads, start_background])
+        .invoke_handler(tauri::generate_handler![drives, list, open_file, stop_opening, download, rename_item, installed_apps, open_outside, follow_uploads, start_background])
         .setup(|app| {
             instance::ready(app.handle().clone());
             Ok(())
