@@ -24,6 +24,29 @@ inside it wins over the folder's. Automatic removes a choice, so an item inside 
 follows the folder again. For an item with no kept folder above it, Automatic and Cloud only
 therefore do nearly the same thing.
 
+### Files copied in
+
+Settings has **Policy for new files**, with the four choices. It starts as Keep on this PC (decided
+by the maintainer, 26 December 2026).
+
+- It applies to files added to a Google folder from this PC, in any app. rclone's record of a new
+  file has no fingerprint yet, which tells it apart from an edit.
+- A choice already made on the folder wins over it.
+- Files already on Google, or added from another device, stay Automatic. Otherwise the setting
+  would download the whole drive.
+- Changing the setting affects only files added afterwards.
+- If there is no room to keep a new file, or it was added and uploaded while the background program
+  was off, it stays Automatic. For lack of room, SKDrive also says so.
+- On a drive where the chosen policy isn't offered, new files are Automatic.
+
+The file that was copied from, such as one in Downloads, is never touched.
+
+### Cloud only during an upload
+
+The upload always finishes first. The list says **Cloud only after upload** until rclone has recorded
+it as finished. Then the kept copy goes, once every check under Clearing a copy passes, and the
+buffer's copy goes as usual, about an hour after it was last used.
+
 ### What this gives, and what it doesn't
 
 | | Online | Offline |
@@ -81,7 +104,8 @@ was not.
 1. Save the choice.
 2. If the file is waiting or uploading in the buffer, wait until it is on Google.
 3. Download with `rclone copyto` straight from Google, not through the buffer. rclone writes a
-   `.partial` file, checks it, then renames it.
+   `.partial` file, checks it, then renames it. A file just uploaded from this PC is copied from
+   the buffer instead, so it isn't downloaded again, and its checksum is compared with Google's.
 4. Record the size, modified time and checksum that Google had. This is the **base**.
 5. Only now does the list say it is kept. Until then it says what is still happening.
 
@@ -167,6 +191,9 @@ The window says so, and Exit in the top bar menu says so when an edit is waiting
 - Every row of the table under Staying in step, for a file and a folder.
 - The program killed during each step of keeping, refreshing, sending and clearing.
 - Offline: open, edit, restart the background program, reconnect, and compare the contents.
+- Policy for new files: each setting, a folder with its own choice, an edit of an old file, and a
+  file added from another device.
+- Cloud only chosen while a file is waiting, uploading, and interrupted part-way.
 - A full drive, and the drive holding the kept folder disconnected.
 - The 30 days, with a clock the test controls.
 - Then the same with files made for the test, in a folder made for the test on Google Drive. Never
