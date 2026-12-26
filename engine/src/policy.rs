@@ -38,6 +38,16 @@ pub fn is_in(path: &str, folder: &str) -> bool {
     path.strip_prefix(folder).is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
 }
 
+/// Lock and temporary files that apps make. Nobody is waiting to hear about them, or wants
+/// them kept.
+pub fn is_temporary(path: &str) -> bool {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    (name.starts_with(".~lock.") && name.ends_with('#'))
+        || name.starts_with("~$")
+        || name.starts_with(".goutputstream-")
+        || (name.starts_with('.') && name.ends_with(".swp"))
+}
+
 /// Milliseconds since 1970 from a time such as `2026-12-26T05:59:35.449722237Z`.
 pub fn millis(time: &str) -> Option<i64> {
     let digits = |range: std::ops::Range<usize>| {

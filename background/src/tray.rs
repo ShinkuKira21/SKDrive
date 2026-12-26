@@ -63,6 +63,7 @@ x11rb::atom_manager! {
     }
 }
 
+type Unsent = Arc<dyn Fn() -> usize + Send + Sync>;
 type Failure = Box<dyn std::error::Error>;
 
 #[derive(Default)]
@@ -92,14 +93,16 @@ impl Tray {
     }
 }
 
-pub fn start(events: Sender<Told>) -> Tray {
+/// `unsent` counts the edits that Exit would leave on this PC only.
+pub fn start(events: Sender<Told>, unsent: impl Fn() -> usize + Send + Sync + 'static) -> Tray {
+    let unsent: Unsent = Arc::new(unsent);
     let shared = Arc::new(Shared::default());
     let tray = Tray(shared.clone());
     thread::spawn(move || {
         let mut said = String::new();
         loop {
             // It only returns when something has gone wrong, which is often just X11 stopping.
-            let ended = show(&shared, &events);
+            let ended = show(&shared, &events, &unsent);
             shared.set_icon(None);
             if let Err(e) = ended {
                 let e = e.to_string();
@@ -120,7 +123,7 @@ struct Picture {
     bgrx: Vec<u8>,
 }
 
-fn show(shared: &Shared, events: &Sender<Told>) -> Result<(), Failure> {
+fn show(shared: &Shared, events: &Sender<Told>, unsent: &Unsent) -> Result<(), Failure> {
     let all = |set: [&[u8]; 4]| set.into_iter().map(read).collect::<Result<Vec<_>, _>>();
     let (idle, uploading) = (all(IDLE)?, all(UPLOADING)?);
     let pictures = || if shared.uploading.load(Ordering::Relaxed) { &uploading } else { &idle };
@@ -146,7 +149,7 @@ fn show(shared: &Shared, events: &Sender<Told>) -> Result<(), Failure> {
             Event::Expose(e) if Some(e.window) == icon && e.count == 0 => draw(&x, e.window, pictures())?,
             Event::ConfigureNotify(e) if Some(e.window) == icon => draw(&x, e.window, pictures())?,
             Event::ButtonRelease(e) if Some(e.event) == icon && matches!(e.detail, 1 | 2) => window::open(),
-            Event::ButtonRelease(e) if Some(e.event) == icon && e.detail == 3 => menu([e.root_x.into(), e.root_y.into(), e.time.into()], events.clone()),
+            Event::ButtonRelease(e) if Some(e.event) == icon && e.detail == 3 => menu([e.root_x.into(), e.root_y.into(), e.time.into()], events.clone(), unsent.clone()),
             Event::KeyPress(e) if Some(e.event) == icon && OPEN_KEYS.contains(&e.detail) => window::open(),
             // The icon may go while it is being drawn.
             Event::Error(_) => {}
@@ -214,7 +217,7 @@ fn read(png: &[u8]) -> Result<Picture, Failure> {
 
 /// Shows the menu beside the middle of the icon, or closes it if it is open. It is its own program
 /// because the toolkit that draws it would otherwise stay in memory all day.
-fn menu(place_and_time: [i64; 3], events: Sender<Told>) {
+fn menu(place_and_time: [i64; 3], events: Sender<Told>, unsent: Unsent) {
     static OPEN: Mutex<Option<Child>> = Mutex::new(None);
     let open_menu = || OPEN.lock().unwrap_or_else(PoisonError::into_inner);
     let Ok(program) = env::current_exe().map(|me| me.with_file_name("skdrive-menu")) else { return };
@@ -222,8 +225,9 @@ fn menu(place_and_time: [i64; 3], events: Sender<Told>) {
         let _ = shown.kill();
         return;
     }
+    let numbers = place_and_time.into_iter().chain([unsent() as i64]);
     let started =
-        Command::new(program).args(place_and_time.map(|n| n.to_string())).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn();
+        Command::new(program).args(numbers.map(|n| n.to_string())).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn();
     let mut shown = match started {
         Ok(shown) => shown,
         Err(e) => return eprintln!("can't show the icon's menu: {e}"),

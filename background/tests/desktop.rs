@@ -2,8 +2,11 @@
 //! a stand-in desktop. Nothing goes to the internet or appears on the real desktop.
 //! Needs rclone, FUSE and dbus-daemon: `cargo test -p skdrive-background --test desktop -- --ignored`
 use skdrive_engine::{
+    ask::{self, Answer, Question},
     buffer::State,
+    keep::Doing,
     link::{follow, socket_in, Lost, Message},
+    policy::Policy,
 };
 use std::{
     collections::HashMap,
@@ -110,7 +113,7 @@ impl World {
         }
         fs::write(p.join("conf"), "[t]\ntype = local\n").unwrap();
         let at = p.display();
-        let unit = format!("[Service]\nExecStart=/usr/bin/rclone mount t:{at}/remote {at}/mnt --cache-dir {at}/cache\n");
+        let unit = format!("[Service]\nExecStart=/usr/bin/rclone mount t:{at}/remote {at}/mnt --cache-dir {at}/cache --config {at}/conf\n");
         fs::write(p.join(".config/systemd/user/gdrive-t.service"), unit).unwrap();
         // No service folders, so nothing real can be started on this bus.
         let conf = format!(
@@ -402,4 +405,50 @@ fn turned_off_part_way_then_the_button_opens_the_window() {
     until("the window", 5, || opened.exists().then_some(()));
     sleep(Duration::from_secs(1));
     assert_eq!(fs::read_to_string(&opened).unwrap(), "x\n");
+}
+
+#[test]
+#[ignore = "needs rclone, FUSE, dbus-daemon and 21 GB free where temporary files go"]
+fn a_choice_is_kept_through_a_kill_and_a_clash_is_announced() {
+    let mut w = World::new("1s");
+    let root = w.dir.path().to_path_buf();
+    let at = |p: &str| root.join(p);
+    let (google, kept) = (at("remote/f.txt"), at("SKDrive Kept/mnt/f.txt"));
+    fs::write(&google, "first").unwrap();
+    // The policy for new files must not get in the way here.
+    let sock = ask::socket_in(&at("run"));
+    w.start();
+    let told = window(&w);
+    until("the program", 10, || ask::ask(&sock, &Question::ForNewFiles { policy: Policy::Auto }).ok());
+    let choose = |policy| {
+        let q = Question::Choose { drive: "t".into(), items: vec![("f.txt".into(), policy)] };
+        ask::ask(&sock, &q).unwrap()
+    };
+    assert_eq!(choose(Some(Policy::Keep)), Answer::Done { before: vec![("f.txt".into(), None)] });
+    let is = |doing: Option<Doing>| {
+        let told = told.lock().unwrap();
+        let last = told.iter().rev().find_map(|(_, m)| match m {
+            Ok(Message::Kept { kept, .. }) => Some(kept.files.get("f.txt").cloned()),
+            _ => None,
+        });
+        (last == Some(doing)).then_some(())
+    };
+    until("the window to hear it is kept", 15, || is(Some(Doing::Kept)));
+    assert_eq!(fs::read_to_string(&kept).unwrap(), "first");
+
+    // Killed, then changed in both places before it is started again.
+    w.app = None;
+    fs::write(&kept, "here").unwrap();
+    fs::write(&google, "there!").unwrap();
+    w.start();
+    let Call::Notify { body, .. } = w.wait_for("Changed in two places", 40) else { unreachable!() };
+    assert!(body.contains("f.txt") && body.contains("from this PC"), "{body}");
+    until("Google's version", 15, || (fs::read_to_string(&kept).ok()? == "there!").then_some(()));
+    let mut both: Vec<_> = fs::read_dir(at("remote")).unwrap().map(|e| fs::read_to_string(e.unwrap().path()).unwrap()).collect();
+    both.sort();
+    assert_eq!(both, ["here", "there!"]);
+
+    choose(None);
+    until("the copy to be cleared", 15, || (!kept.exists()).then_some(()));
+    assert!(google.exists());
 }

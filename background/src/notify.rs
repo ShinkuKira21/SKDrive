@@ -1,5 +1,6 @@
 //! Desktop notifications, sent straight to the desktop's notification service.
 use crate::{batch::Text, window};
+use skdrive_engine::keep::Note;
 use serde::{Deserialize, Serialize};
 use std::{collections::HashMap, fs, sync::mpsc::Sender, thread};
 use zbus::{
@@ -25,6 +26,8 @@ pub enum Event {
     Open,
     /// The service is being stopped.
     Stop,
+    /// Something happened to a kept copy that a person should know.
+    Kept(Note),
     /// Exit was chosen in the icon's menu.
     Exit,
     /// The desktop session's message bus has gone.

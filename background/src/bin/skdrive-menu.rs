@@ -1,5 +1,5 @@
-//! The menu of SKDrive's top bar icon. Given the middle of the icon and the time of the click, it
-//! prints what was chosen.
+//! The menu of SKDrive's top bar icon. Given the middle of the icon, the time of the click and how
+//! many edits aren't on Google yet, it prints what was chosen.
 //!
 //! It is a small window, not an X11 menu: under Wayland those get no keys and never learn of a click
 //! in another app, so they stay open. A window has the focus, and closes when it loses it.
@@ -12,12 +12,17 @@ fn main() {
     // Only X11 lets a window choose its place.
     gdk::set_allowed_backends("x11");
     let given: Vec<i64> = std::env::args().skip(1).filter_map(|a| a.parse().ok()).collect();
-    let (&[x, y, time], Ok(())) = (&given[..], gtk::init()) else { std::process::exit(1) };
+    let (&[x, y, time, unsent], Ok(())) = (&given[..], gtk::init()) else { std::process::exit(1) };
     let (x, y) = (x as i32, y as i32);
 
+    let exit = match unsent {
+        0 => "Exit SKDrive".to_string(),
+        1 => "Exit SKDrive (1 edit isn’t on Google yet)".into(),
+        n => format!("Exit SKDrive ({n} edits aren’t on Google yet)"),
+    };
     let items = gtk::Box::new(gtk::Orientation::Vertical, 0);
     items.set_border_width(6);
-    for (label, answer) in [("Open SKDrive", "open"), ("Exit SKDrive", "exit")] {
+    for (label, answer) in [("Open SKDrive", "open"), (&exit, "exit")] {
         let item = gtk::ModelButton::new();
         item.set_property("text", label);
         item.connect_clicked(move |_| {

@@ -9,7 +9,7 @@ use crate::{
     google::{self, Copy},
     mounts::{is_connected, Mount},
     opens::Opens,
-    policy::{applies, is_in, Choice, Policy, THIRTY},
+    policy::{applies, is_in, is_temporary, Choice, Policy, THIRTY},
 };
 use md5::{Digest, Md5};
 use rustix::{
@@ -24,7 +24,10 @@ use std::{
     os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt},
     path::{Path, PathBuf},
     process::Command,
-    sync::{Condvar, Mutex, MutexGuard},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Condvar, Mutex, MutexGuard,
+    },
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
@@ -220,6 +223,8 @@ pub struct Keeper {
     mounts: Mutex<Vec<Mount>>,
     /// The last trouble with each drive, so that being offline is reported once.
     trouble: Mutex<HashMap<String, String>>,
+    /// A copy was saved moments ago, so look again as soon as that has settled.
+    soon: AtomicBool,
     asked: Mutex<bool>,
     wake: Condvar,
 }
@@ -266,7 +271,7 @@ fn private_folder(at: &Path) -> io::Result<()> {
 fn best_place(cache: &Path) -> io::Result<PathBuf> {
     let device = fs::metadata(cache)?.dev();
     let mine = |p: &&Path| fs::metadata(p).is_ok_and(|m| m.dev() == device && m.uid() == geteuid().as_raw()) && access(*p, Access::WRITE_OK).is_ok();
-    cache.ancestors().take_while(mine).last().map(|p| p.join(FOLDER)).ok_or_else(|| io::Error::other("there is nowhere to keep files on the buffer's drive"))
+    cache.ancestors().skip(1).take_while(mine).last().map(|p| p.join(FOLDER)).ok_or_else(|| io::Error::other("there is nowhere to keep files on the buffer's drive"))
 }
 
 /// Where a drive's files are inside the kept folder.
@@ -330,6 +335,7 @@ impl Keeper {
             missing: Mutex::default(),
             mounts: Mutex::default(),
             trouble: Mutex::default(),
+            soon: AtomicBool::new(false),
             asked: Mutex::new(true),
             wake: Condvar::new(),
         };
@@ -366,7 +372,7 @@ impl Keeper {
             let mut all = lock(&self.looked);
             let looked = all.entry(mount.id.clone()).or_default();
             looked.retain(|p| waiting(p));
-            let fresh: Vec<_> = files.iter().filter(|(p, e)| e.state == State::Waiting && !looked.contains(*p)).map(|(p, _)| p.clone()).collect();
+            let fresh: Vec<_> = files.iter().filter(|(p, e)| e.state == State::Waiting && !looked.contains(*p) && !is_temporary(p)).map(|(p, _)| p.clone()).collect();
             // One that can't be read is looked at again on the next scan.
             let read = fresh.into_iter().filter_map(|p| Some((buffer::is_new(&mount.meta_root, &p)?, p)));
             read.filter_map(|(new, p)| { looked.insert(p.clone()); new.then_some(p) }).collect()
@@ -515,7 +521,8 @@ impl Keeper {
                 if !*asked {
                     asked = self.wake.wait_timeout(asked, Duration::from_secs(SETTLED)).unwrap_or_else(|e| e.into_inner()).0;
                 }
-                let due = last.is_none_or(|l| l.elapsed() >= if again { RETRY } else { EVERY });
+                let wait = if self.soon.load(Ordering::Relaxed) { Duration::from_secs(SETTLED) } else if again { RETRY } else { EVERY };
+                let due = last.is_none_or(|l| l.elapsed() >= wait);
                 let saved = self.note_opens(now());
                 if !std::mem::take(&mut *asked) && !saved && !due {
                     continue;
@@ -525,6 +532,7 @@ impl Keeper {
             if mounts.is_empty() {
                 continue;
             }
+            self.soon.store(false, Ordering::Relaxed);
             for note in self.pass(&mounts, now()) {
                 tell(note);
             }
@@ -777,10 +785,12 @@ impl Keeper {
         // `now` is in whole seconds, so a file saved this second looks a little newer than that. One
         // dated far ahead must not wait for ever.
         if (-1_000_000_000..i128::from(SETTLED) * 1_000_000_000).contains(&age) {
+            self.soon.store(true, Ordering::Relaxed);
             return Ok(None);
         }
         let md5 = md5_of(at)?;
         if Mark::of(at)? != Some(mark) {
+            self.soon.store(true, Ordering::Relaxed);
             return Ok(None);
         }
         if base.is_some_and(|b| b.md5 == md5) {
@@ -1001,7 +1011,7 @@ impl Keeper {
                     let name = e.file_name();
                     let inside = e.path().strip_prefix(&folder).map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
                     // Apps leave lock files and backups beside what they have open.
-                    let working = name.to_string_lossy().starts_with('.') || name.to_string_lossy().ends_with('~');
+                    let working = is_temporary(&inside) || name.to_string_lossy().ends_with('~');
                     if !working && ours.is_none_or(|d| !d.files.contains_key(&inside)) {
                         strays += 1;
                     }
