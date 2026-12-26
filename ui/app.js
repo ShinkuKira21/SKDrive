@@ -827,7 +827,10 @@ $('back').onclick = () => step(back, forward); $('forward').onclick = () => step
 $('tray').onclick = openTransfersView;
 // Pointing at the box shows the list. The short waits ignore a pointer that is only passing.
 $('status').onpointerenter = e => { clearTimeout(hovering); if (e.pointerType === 'mouse' && place.view !== 'transfers') hovering = setTimeout(showTransfers, 150, true); };
-$('status').onpointerleave = () => { clearTimeout(hovering); hovering = setTimeout(showTransfers, 300, false); };
+const leave = () => { clearTimeout(hovering); hovering = setTimeout(showTransfers, 300, false); };
+$('status').onpointerleave = leave;
+// The box isn't told that the pointer left if what was under it has been redrawn, such as after Stop.
+addEventListener('pointerover', e => { if ($('transfers').dataset.open === 'true' && !e.target.closest('#status')) leave(); });
 let pointer = [0, 0];
 $('status').onpointermove = e => { if ($('transfers').dataset.open !== 'true') pointer = [e.clientX, e.clientY]; };
 // The list appears under the pointer. A quick click without moving was meant for the phoenix.
