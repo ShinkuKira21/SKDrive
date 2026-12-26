@@ -25,5 +25,7 @@
   .btn { @apply flex items-center justify-center gap-2 rounded-lg border border-line bg-raised px-3 py-2 font-medium whitespace-nowrap hover:bg-hover active:translate-y-px disabled:pointer-events-none disabled:opacity-50; }
   .menu-item { @apply flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left hover:bg-hover; }
   .btn-bad { @apply border-transparent bg-[#b9252f] text-white hover:bg-[#9c1d26]; }
+  .status { @apply mb-2 block w-full rounded-lg border border-line p-4 hover:bg-hover max-[760px]:p-1; }
+  .status[data-busy=true] { @apply border-transparent bg-linear-to-b from-[#ffe777] to-[#ffb02e] text-[#141c3c] hover:brightness-105; }
   .btn-main { @apply border-transparent bg-[#1f5fce] text-white hover:bg-[#184fae]; }
 }

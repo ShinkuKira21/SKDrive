@@ -31,12 +31,28 @@ and what the upload states mean belongs to [Upload status](../upload-status/desi
 | Part | Behaviour |
 | --- | --- |
 | Drives | One row per mounted drive, found by the engine, never a fixed list. Choosing one opens its top folder. A drive that doesn't answer says Disconnected. A working one says nothing. |
-| Transfers | A box that is always visible, with how many files are not on Google yet and their progress. It opens the full list: uploading, waiting and finished. |
+| Transfers | The status button, always visible. See [below](#status-button). |
 | Settings | Opens settings: the theme, and [which apps the two Open buttons use](#opening-outside-skdrive). |
 | Back, forward, up | Back and forward follow the history. Up opens the parent folder. |
 | Path | Each part opens that folder. |
 | Search | Filters the open folder by name. It does not search inside other folders. |
 | Details | Everything about the selection, or about the open folder when nothing is selected. It can be hidden. |
+
+### Status button
+
+Asked for by the maintainer on 26 December 2026. It uses the phoenix from the
+[top bar icon](../upload-status/design-notifications.md#the-top-bar-icon), and clicking it lists every file that is downloading,
+uploading, waiting or finished. A download can be stopped there.
+
+| Looks | Says | When |
+| --- | --- | --- |
+| Gold phoenix, clear background | Idle | Nothing is downloading, and no upload is waiting |
+| Navy phoenix, gold background | Uploading…, Downloading… or Waiting to upload… | Anything is moving or waiting, with counts and the upload progress |
+| Grey phoenix, clear background | Why uploads can't be checked | The background program or every drive can't be read. It never says Idle then |
+
+The phoenix is large, with the words under it. It gets smaller in a short window, and stands alone with a
+count in a narrow one. The gold is darker in the light theme, so it can be seen. Downloads are those of this window: opening a
+file that isn't on this PC, and Download. The top bar icon shows uploads only.
 
 The window has a dark and a light theme, and follows the system setting. In a narrow window
 the sidebar shrinks to icons, and the details panel starts closed and opens over the list.
