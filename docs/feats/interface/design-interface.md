@@ -47,6 +47,8 @@ the sidebar shrinks to icons, and the details panel starts closed and opens over
   folders with one click. That was changed because it left no simple way to select a folder.
 - A file opens in its default app. A file that is not on this PC downloads first, with the
   progress shown on its row.
+- When no app knows a file, the system's own app chooser opens instead, listing the installed apps.
+  Closing it is not an error.
 - Several items can be selected with their checkboxes, Ctrl, Shift or Ctrl+A.
 - Clicking a column heading sorts by it.
 - Folders come before files.
@@ -76,8 +78,9 @@ menu:
 
 - the upload status in a sentence, ending with whether the original is safe to delete
 - the storage choices, each with a line saying what it does
-- [Open and Open in Terminal](#opening-outside-skdrive)
-- Download, Rename, Delete and Open with VS Code
+- [Open and Open in Terminal](#opening-outside-skdrive). Open's arrow holds more ways to open: Open with… and
+  Open with VS Code
+- Download, Rename and Delete
 - a note when the item is shared
 
 ## Opening outside SKDrive
@@ -104,13 +107,26 @@ chosen to begin with, and names the app when it can. If a chosen app is removed,
 
 ## Right-click menu
 
+Built so far, on 26 December 2026: every way to open. Download, Policy, Rename and Delete join the menu when they
+are built.
+
+| Right-click on | Menu |
+| --- | --- |
+| A folder | Open in SKDrive (Enter), Open in the file explorer, Open in Terminal, Open with VS Code |
+| A file | Open (Enter), Open with…, Open with VS Code, then the folder it is in: Show Folder in the file explorer, Open in Terminal |
+| Empty space | The open folder: Open in the file explorer, Open in Terminal, Open with VS Code, Refresh (F5) |
+
+The file explorer is named, such as Open in Files. While a file is downloading to be opened, its menu offers only
+Stop downloading and the choices for its folder. Showing a file's folder does not select the file there yet.
+
 Right-clicking a row selects it and opens the menu, which always fits inside the window. The
 button at the end of each row opens the same menu.
 
 | Action | Behaviour |
 | --- | --- |
 | Download to Desktop | Copies the file or folder to the desktop. The arrow offers "Choose folder". Free space is checked first. |
-| Open with VS Code | Opens the file or folder. Shown only when VS Code is installed. A file that is not on this PC downloads as it opens, and saving it starts an upload. |
+| Open with… | Shows the system's app chooser for one file. A file that is not on this PC downloads first. |
+| Open with VS Code | Opens the file or folder. Shown only when VS Code is installed. A file that is not on this PC downloads first, and saving it starts an upload. |
 | Open with Files | Opens a folder in the file explorer chosen in Settings, or opens the folder a file is in with that file selected. The menu shows the file explorer's name, such as Files on GNOME, or "File Explorer" when the name can't be read. Not available while the drive is disconnected. |
 | Policy | The choices below, with a tick on the current one. |
 | Rename (F2) | Edits the name in the list. Refuses a name already used in that folder. |
