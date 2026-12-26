@@ -1,0 +1,101 @@
+//! Desktop notifications, sent straight to the desktop's notification service.
+use crate::batch::Text;
+use serde::{Deserialize, Serialize};
+use std::{collections::HashMap, fs, sync::mpsc::Sender, thread};
+use zbus::{
+    blocking::{fdo::DBusProxy, Connection, MessageIterator},
+    message::Type,
+    zvariant::Value,
+    MatchRule,
+};
+
+const SERVICE: &str = "org.freedesktop.Notifications";
+const PATH: &str = "/org/freedesktop/Notifications";
+const LOW: u8 = 0;
+const NORMAL: u8 = 1;
+/// The notification service's reason for "the user dismissed it".
+const DISMISSED: u32 = 2;
+
+/// What can wake the main loop early.
+pub enum Event {
+    Dismissed(u32),
+    /// The desktop session's message bus has gone.
+    Lost,
+}
+
+/// A notification that is showing. Its number means something only to the service that gave it, so
+/// after a restart of the PC the same number could belong to another app.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Shown {
+    id: u32,
+    service: String,
+}
+
+impl Shown {
+    pub fn is(&self, id: u32) -> bool {
+        self.id == id
+    }
+}
+
+pub struct Desktop {
+    bus: Connection,
+}
+
+impl Desktop {
+    pub fn connect(events: Sender<Event>) -> zbus::Result<Self> {
+        let bus = Connection::session()?;
+        let rule = MatchRule::builder()
+            .msg_type(Type::Signal)
+            .interface(SERVICE)?
+            .member("NotificationClosed")?
+            .build();
+        let closed = MessageIterator::for_match_rule(rule, &bus, None)?;
+        thread::spawn(move || {
+            for message in closed.flatten() {
+                if let Ok((id, DISMISSED)) = message.body().deserialize::<(u32, u32)>() {
+                    let _ = events.send(Event::Dismissed(id));
+                }
+            }
+            let _ = events.send(Event::Lost);
+        });
+        Ok(Self { bus })
+    }
+
+    fn service(&self) -> zbus::Result<String> {
+        let owner = DBusProxy::new(&self.bus)?.get_name_owner(SERVICE.try_into()?)?;
+        let boot = fs::read_to_string("/proc/sys/kernel/random/boot_id").unwrap_or_default();
+        Ok(format!("{} {owner}", boot.trim()))
+    }
+
+    fn send(&self, text: &Text, replaces: u32, icon: &str, urgency: u8, stays: bool) -> zbus::Result<u32> {
+        let hints = HashMap::from([
+            ("urgency", Value::from(urgency)),
+            ("resident", Value::from(stays)),
+            ("desktop-entry", Value::from("skdrive")),
+        ]);
+        let actions: &[&str] = &[];
+        let args = ("SKDrive", replaces, icon, &text.title, &text.body, actions, hints, -1i32);
+        self.bus.call_method(Some(SERVICE), PATH, Some(SERVICE), "Notify", &args)?.body().deserialize()
+    }
+
+    /// Shows progress, updating `old` in place. GNOME shows the banner again each time a
+    /// notification changes, unless its urgency is low.
+    pub fn progress(&self, text: &Text, old: Option<&Shown>) -> zbus::Result<Shown> {
+        let service = self.service()?;
+        let replaces = old.filter(|o| o.service == service).map_or(0, |o| o.id);
+        let id = self.send(text, replaces, "send-to-symbolic", LOW, true)?;
+        Ok(Shown { id, service })
+    }
+
+    /// A new notification, with a banner.
+    pub fn announce(&self, text: &Text, icon: &str) -> zbus::Result<()> {
+        self.send(text, 0, icon, NORMAL, false).map(drop)
+    }
+
+    pub fn close(&self, shown: &Shown) -> zbus::Result<()> {
+        if self.service()? == shown.service {
+            self.bus.call_method(Some(SERVICE), PATH, Some(SERVICE), "CloseNotification", &shown.id)?;
+        }
+        Ok(())
+    }
+}

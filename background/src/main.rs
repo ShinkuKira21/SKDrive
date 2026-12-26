@@ -1,0 +1,295 @@
+//! Runs in the background from sign-in. Watches the Google Drive mounts and shows uploads as
+//! notifications. It only reads: it never changes a mount or a user's file.
+//!
+//! The behaviour is described in docs/feats/upload-status/design-notifications.md.
+mod batch;
+mod notify;
+
+use batch::{Batch, Text};
+use notify::{Desktop, Event, Shown};
+use serde::{Deserialize, Serialize};
+use skdrive_engine::{
+    engine::Engine,
+    link::{socket_in, Server},
+    mounts::{discover, is_connected, Folders, Found},
+    progress,
+};
+use std::{
+    collections::HashMap,
+    env,
+    error::Error,
+    fs, io,
+    io::Write,
+    os::unix::fs::{DirBuilderExt, OpenOptionsExt},
+    path::{Path, PathBuf},
+    process::ExitCode,
+    sync::mpsc,
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+};
+
+/// Shorter than the 5 seconds rclone waits before uploading, so a small file is seen waiting.
+const EVERY: Duration = Duration::from_secs(3);
+const LOOK_FOR_MOUNTS: Duration = Duration::from_secs(60);
+/// A shorter batch than this gets no progress notification.
+const SHORT_BATCH: u64 = 10;
+const TROUBLE: Duration = Duration::from_secs(30);
+
+/// What is kept across a restart.
+#[derive(Debug, Default, Clone, Serialize, Deserialize)]
+struct Saved {
+    batch: Batch,
+    progress: Option<Shown>,
+}
+
+impl Saved {
+    fn load(path: &Path) -> io::Result<Self> {
+        let bytes = match fs::read(path) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Self::default()),
+            read => read?,
+        };
+        serde_json::from_slice(&bytes).or_else(|e| {
+            // Files still waiting join a new batch by themselves.
+            let aside = path.with_extension(format!("damaged-{}", now()));
+            eprintln!("the saved batch was damaged ({e}) and moved to {}", aside.display());
+            fs::rename(path, aside)?;
+            Ok(Self::default())
+        })
+    }
+
+    /// A forced shutdown leaves either the old file or the new one, never half of it.
+    fn save(&self, path: &Path) -> io::Result<()> {
+        let tmp = path.with_extension("tmp");
+        let mut f = fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&tmp)?;
+        f.write_all(&serde_json::to_vec(self)?)?;
+        f.sync_all()?;
+        fs::rename(&tmp, path)?;
+        fs::File::open(path.parent().unwrap_or(Path::new(".")))?.sync_all()
+    }
+}
+
+/// Prints an error once, not every 3 seconds.
+#[derive(Default)]
+struct Log(HashMap<String, String>);
+
+impl Log {
+    fn note<T, E: std::fmt::Display>(&mut self, what: &str, result: Result<T, E>) -> Option<T> {
+        match result {
+            Ok(t) => {
+                self.0.remove(what);
+                Some(t)
+            }
+            Err(e) => {
+                let e = e.to_string();
+                if self.0.get(what) != Some(&e) {
+                    eprintln!("{what}: {e}");
+                    self.0.insert(what.into(), e);
+                }
+                None
+            }
+        }
+    }
+}
+
+struct Trouble {
+    since: Instant,
+    told: bool,
+}
+
+struct App {
+    engine: Engine,
+    saved: Saved,
+    saved_at: PathBuf,
+    unsaved: bool,
+    desktop: Desktop,
+    found: Found,
+    /// Mounts that can't be checked.
+    trouble: HashMap<String, Trouble>,
+    last_text: Option<Text>,
+    /// Tells SKDrive's window what was seen. Notifications don't depend on it.
+    link: Option<Server>,
+    log: Log,
+}
+
+impl App {
+    fn look(&mut self) {
+        let at = now();
+        let mut seen = vec![];
+        for m in &self.found.mounts {
+            let polled = self.engine.poll(m);
+            if let Some(u) = self.log.note(&format!("can't check {}", m.id), polled) {
+                self.unsaved |= self.saved.batch.update(&m.id, &u.files, &u.finished, Instant::now(), at);
+                if is_connected(&m.path) {
+                    self.trouble.remove(&m.id);
+                    let live = m.socket.as_deref().map(|s| progress::of(&u.files, s)).unwrap_or_default();
+                    seen.push((m.id.as_str(), Some((u.files, live))));
+                    continue;
+                }
+            }
+            seen.push((m.id.as_str(), None));
+            self.trouble.entry(m.id.clone()).or_insert(Trouble { since: Instant::now(), told: false });
+        }
+        if let Some(link) = &self.link {
+            let look = seen.iter().map(|(id, s)| (*id, s.as_ref().map(|(files, live)| (files, live.clone()))));
+            link.show(look.collect(), self.engine.history());
+        }
+    }
+
+    /// Only while holding the lock, because it replaces a socket left by an earlier run.
+    fn open_link(&mut self, folders: &Folders) {
+        if self.link.is_none() && !folders.runtime.is_empty() {
+            let opened = Server::open(&socket_in(Path::new(&folders.runtime)));
+            self.link = self.log.note("can't tell the window about uploads", opened);
+        }
+    }
+
+    fn tell(&mut self) {
+        let batch = &self.saved.batch;
+        for (mount, t) in &mut self.trouble {
+            if !t.told && t.since.elapsed() >= TROUBLE && batch.waits_on(mount) {
+                let text = Text {
+                    title: "Can't check uploads".into(),
+                    body: "Keep the originals until SKDrive can check again.".into(),
+                };
+                let sent = self.desktop.announce(&text, "dialog-warning-symbolic");
+                t.told = self.log.note("can't show a warning", sent).is_some();
+            }
+        }
+
+        if batch.is_finished() {
+            let counts = batch.counts();
+            let icon = if counts.unconfirmed == 0 { "object-select-symbolic" } else { "dialog-warning-symbolic" };
+            // Until the desktop has taken it, the batch is kept and this is tried again.
+            let sent = self.desktop.announce(&counts.finished(), icon);
+            if self.log.note("can't show a notification", sent).is_some() {
+                self.close_progress();
+                self.saved = Saved::default();
+                self.unsaved = true;
+            }
+        } else if !batch.is_empty() && !batch.hidden && now().saturating_sub(batch.started) >= SHORT_BATCH {
+            let text = batch.counts().progress();
+            if self.last_text.as_ref() != Some(&text) {
+                let shown = self.desktop.progress(&text, self.saved.progress.as_ref());
+                if let Some(shown) = self.log.note("can't show progress", shown) {
+                    self.unsaved |= self.saved.progress.as_ref() != Some(&shown);
+                    self.saved.progress = Some(shown);
+                    self.last_text = Some(text);
+                }
+            }
+        }
+    }
+
+    fn close_progress(&mut self) {
+        self.last_text = None;
+        if let Some(shown) = self.saved.progress.take() {
+            self.unsaved = true;
+            let closed = self.desktop.close(&shown);
+            self.log.note("can't close a notification", closed);
+        }
+    }
+
+    fn dismissed(&mut self, id: u32) {
+        if self.saved.progress.as_ref().is_some_and(|p| p.is(id)) {
+            self.saved.progress = None;
+            self.saved.batch.hidden = true;
+            self.unsaved = true;
+        }
+    }
+
+    fn save(&mut self) {
+        if self.unsaved {
+            let done = self.saved.save(&self.saved_at);
+            self.unsaved = self.log.note("can't save the batch", done).is_none();
+        }
+    }
+
+    fn look_for_mounts(&mut self, folders: &Folders) {
+        let units = Path::new(&folders.home).join(".config/systemd/user");
+        let Some(found) = self.log.note("can't look for mounts", discover(&units, folders)) else { return };
+        for p in &found.problems {
+            self.log.note::<(), _>(&format!("can't use {}", p.service), Err(&p.reason));
+        }
+        let known = |id: &str| {
+            found.mounts.iter().any(|m| m.id == id)
+                || found.problems.iter().any(|p| p.service == format!("gdrive-{id}.service"))
+        };
+        self.unsaved |= self.saved.batch.forget_other_mounts(known);
+        self.trouble.retain(|id, _| known(id));
+        self.found = found;
+    }
+}
+
+fn now() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs()
+}
+
+fn state_dir(home: &str) -> PathBuf {
+    let base = env::var_os("XDG_STATE_HOME").map(PathBuf::from).filter(|p| p.is_absolute());
+    base.unwrap_or_else(|| Path::new(home).join(".local/state")).join("skdrive")
+}
+
+fn run() -> Result<(), Box<dyn Error>> {
+    let folders = Folders::from_env();
+    if folders.home.is_empty() {
+        return Err("HOME is not set".into());
+    }
+    let dir = state_dir(&folders.home);
+    fs::DirBuilder::new().recursive(true).mode(0o700).create(&dir)?;
+    // Two copies would overwrite each other's record of what has been announced. Held until exit.
+    let lock = fs::OpenOptions::new().write(true).create(true).truncate(false).open(dir.join("lock"))?;
+    if let Err(e) = lock.try_lock() {
+        return Err(format!("SKDrive is already running ({e})").into());
+    }
+
+    let (engine, damaged) = Engine::open(dir.join("uploads.json"))?;
+    if let Some(d) = damaged {
+        eprintln!("the record of earlier uploads was damaged and moved to {}", d.display());
+    }
+    let saved_at = dir.join("batch.json");
+    let (events, inbox) = mpsc::channel();
+    let mut app = App {
+        engine,
+        saved: Saved::load(&saved_at)?,
+        saved_at,
+        unsaved: false,
+        desktop: Desktop::connect(events)?,
+        found: Found::default(),
+        trouble: HashMap::new(),
+        last_text: None,
+        link: None,
+        log: Log::default(),
+    };
+    app.open_link(&folders);
+    app.look_for_mounts(&folders);
+    let mut looked = Instant::now();
+
+    loop {
+        if looked.elapsed() >= LOOK_FOR_MOUNTS {
+            app.look_for_mounts(&folders);
+            app.open_link(&folders);
+            looked = Instant::now();
+        }
+        app.look();
+        // Saved before telling, so being killed here can repeat a notification but not lose one.
+        app.save();
+        app.tell();
+        app.save();
+
+        let next = Instant::now() + EVERY;
+        while let Ok(event) = inbox.recv_timeout(next.saturating_duration_since(Instant::now())) {
+            match event {
+                Event::Dismissed(id) => app.dismissed(id),
+                Event::Lost => return Err("the desktop session ended".into()),
+            }
+        }
+    }
+}
+
+fn main() -> ExitCode {
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("{e}");
+            ExitCode::FAILURE
+        }
+    }
+}
