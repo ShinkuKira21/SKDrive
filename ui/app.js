@@ -305,6 +305,11 @@ async function open(i) {
   catch (t) { toast(troubleText(t, i.name)); }
   opening.delete(key); shownOpening();
 }
+/** The buttons in the details panel open things outside SKDrive. `what` is only for messages. */
+async function openOutside(kind, path, what) {
+  try { await invoke('open_outside', { drive: place.drive, path, kind, chosen: localStorage.getItem(`${kind}-app`) }); }
+  catch (t) { toast(t?.kind === 'no_app' ? `No ${kind === 'terminal' ? 'terminal' : 'file explorer'} could be opened. You can choose one in Settings` : troubleText(t, what)); }
+}
 function shownOpening() { drawCells(); drawPanel(); }
 listen('downloading', ({ payload: p }) => { const key = keyOf(p.drive, p.path); if (opening.has(key)) { opening.set(key, { percent: p.percent }); shownOpening(); } });
 
@@ -319,17 +324,19 @@ function drawPanel() {
   const about = one ? one.dir ? 'Folder' : `${t[3]}, ${size(one.size)}` : items.length ? files.length ? `${size(files.reduce((n, i) => n + i.size, 0))} in ${plural(files.length, 'file')}` : 'Folders' : plural(folder.items.length, 'item');
   const busy = one && opening.get(keyOf(place.drive, pathOf(one)));
   const html = `<div class="flex items-center gap-3 p-5">${icon(t[1], `text-4xl ${t[2]}`, true)}<div class="min-w-0 flex-1"><h2 class="text-[15px] leading-snug font-semibold break-words">${esc(title)}</h2><p class="text-mute">${about}</p></div></div>
-    ${one ? `<div class="flex px-5 pb-5">${busy && busy.percent !== null ? '<button class="btn flex-1" data-act="stop">Stop downloading</button>' : `<button class="btn btn-main flex-1" data-act="open">Open</button>`}</div>` : ''}
+    ${one || !items.length ? `<div class="flex flex-wrap gap-2 px-5 pb-5">${busy && busy.percent !== null ? '<button class="btn flex-1" data-act="stop">Stop downloading</button>' : `<button class="btn btn-main flex-1" data-act="open">Open</button>`}<button class="btn flex-1" data-act="terminal">Open in Terminal</button></div>` : ''}
     <section class="border-t border-line p-5" aria-label="Upload status">${statusBox(items)}</section>
     ${one ? `<dl class="border-t border-line p-5"><dt class="text-xs text-mute">Modified</dt><dd>${one.modified ? new Date(one.modified).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : 'Unknown'}</dd></dl>` : items.length ? '' : '<p class="border-t border-line p-5 text-mute">Click a file or folder to see its details. Double-click to open it.</p>'}`;
   if (p.dataset.now === html) return;
-  const focused = p.contains(document.activeElement);
+  const focused = p.contains(document.activeElement) && (document.activeElement.dataset.act || 'open');
   p.innerHTML = html; p.dataset.now = html;
-  if (focused) p.querySelector('[data-act]')?.focus();
+  if (focused) (p.querySelector(`[data-act="${focused}"]`) || p.querySelector('[data-act]'))?.focus();
 }
 $('panel').onclick = e => {
   const act = e.target.closest('[data-act]')?.dataset.act, i = [...selected][0];
-  if (act === 'open') open(i);
+  const path = i ? pathOf(i) : place.path, what = i?.name || base(place.path) || driveNow()?.label || 'The drive';
+  if (act === 'open') i && !i.dir ? open(i) : openOutside('files', path, what);
+  if (act === 'terminal') openOutside('terminal', path, what);
   if (act === 'stop') invoke('stop_opening', { drive: place.drive, path: pathOf(i) });
 };
 
@@ -373,12 +380,26 @@ $('main').addEventListener('click', e => {
 });
 
 /* ---------- settings ---------- */
+let apps = null; // the file explorers and terminals on this PC
+async function findApps() {
+  const now = await invoke('installed_apps').catch(() => null);
+  if (!now || JSON.stringify(now) === JSON.stringify(apps)) return;
+  apps = now;
+  if (place.view === 'settings') drawSettings();
+}
+function appChoice(kind, label, about) {
+  const { standard, list } = apps?.[kind] || { standard: null, list: [] }, chosen = localStorage.getItem(`${kind}-app`);
+  return `<div class="mt-6 flex flex-wrap items-center gap-3"><div class="mr-auto"><label for="${kind}-app" class="font-medium">${label}</label><p class="text-mute">${about}</p></div>
+    <select id="${kind}-app" data-app="${kind}" class="w-56 rounded-lg border border-line bg-raised px-3 py-2 hover:bg-hover"><option value="">System default${standard ? ` (${esc(standard)})` : ''}</option>${list.map(a => `<option value="${esc(a.id)}" ${a.id === chosen ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select></div>`;
+}
 function drawSettings() {
   const now = window.theme.get();
   $('main').innerHTML = `<div class="min-h-0 flex-1 overflow-auto px-6 py-6"><div class="mx-auto max-w-xl">
-    <fieldset class="flex flex-wrap items-center gap-3"><legend class="float-left mr-auto font-medium">Appearance</legend><div class="flex rounded-lg border border-line bg-raised p-0.5">${[['system', 'System'], ['light', 'Light'], ['dark', 'Dark']].map(([v, t]) => `<label class="rounded-md px-3 py-1.5 text-mute has-checked:bg-sel has-checked:text-ink has-focus-visible:outline-2 has-focus-visible:outline-accent"><input type="radio" name="theme" value="${v}" ${now === v ? 'checked' : ''} class="sr-only">${t}</label>`).join('')}</div></fieldset>
+    <div role="radiogroup" aria-labelledby="theme-label" class="flex flex-wrap items-center gap-3"><span id="theme-label" class="mr-auto font-medium">Appearance</span><div class="flex rounded-lg border border-line bg-raised p-0.5">${[['system', 'System'], ['light', 'Light'], ['dark', 'Dark']].map(([v, t]) => `<label class="rounded-md px-3 py-1.5 text-mute has-checked:bg-sel has-checked:text-ink has-focus-visible:outline-2 has-focus-visible:outline-accent"><input type="radio" name="theme" value="${v}" ${now === v ? 'checked' : ''} class="sr-only">${t}</label>`).join('')}</div></div>
+    ${appChoice('files', 'File explorer', 'Used by Open, for folders')}${appChoice('terminal', 'Terminal', 'Used by Open in Terminal')}
     ${problems.length ? `<h2 class="mt-9 text-[15px] font-semibold">Drives SKDrive can’t use</h2><ul class="mt-2 space-y-2">${problems.map(p => `<li><span class="block font-medium">${esc(p.service)}</span><span class="text-mute">${esc(p.reason)}</span></li>`).join('')}</ul>` : ''}</div></div>`;
   $('main').querySelectorAll('[name=theme]').forEach(r => r.onchange = () => window.theme.set(r.value));
+  $('main').querySelectorAll('[data-app]').forEach(s => s.onchange = () => localStorage.setItem(`${s.dataset.app}-app`, s.value));
 }
 
 function toast(text) {
@@ -392,9 +413,9 @@ function toast(text) {
 /* ---------- wiring ---------- */
 $('back').onclick = () => step(back, forward); $('forward').onclick = () => step(forward, back); $('up').onclick = goUp;
 $('tray').onclick = () => place.view !== 'transfers' && go({ view: 'transfers' });
-$('nav-settings').onclick = () => place.view !== 'settings' && go({ view: 'settings' });
+$('nav-settings').onclick = () => { if (place.view !== 'settings') go({ view: 'settings' }); findApps(); };
 $('details').onclick = () => { panelOpen = !panelOpen; drawPanel(); drawRows(); };
-$('drives').onclick = e => { const b = e.target.closest('button'); if (b) b.dataset.drive !== undefined ? go({ drive: b.dataset.drive }) : go({ view: 'settings' }); };
+$('drives').onclick = e => { const b = e.target.closest('button'); if (b) b.dataset.drive !== undefined ? go({ drive: b.dataset.drive }) : $('nav-settings').click(); };
 $('crumb').onclick = e => { const b = e.target.closest('button'); if (b) go({ path: b.dataset.path }); };
 $('search').oninput = e => { query = e.target.value; selected.clear(); cursor = anchor = null; shown = null; drawMain(); drawPanel(); };
 $('search').onkeydown = e => {
