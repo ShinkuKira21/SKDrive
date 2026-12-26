@@ -1,10 +1,17 @@
 //! SKDrive engine: works out which files are only on this PC and which are really on Google.
-//! It only reads rclone's buffer records. It never changes or deletes the user's files.
+//! That part only reads rclone's buffer records, and never changes or deletes the user's files.
 //!
-//! Rule numbers in this crate refer to docs/feats/upload-status/design-engine.md, except in `progress` and `link`.
+//! `keep` holds the storage choices. It alone keeps, refreshes, sends and clears copies.
+//!
+//! Rule numbers in this crate refer to docs/feats/upload-status/design-engine.md, except in `progress`, `link` and `keep`.
+pub mod ask;
 pub mod buffer;
 pub mod engine;
+mod google;
+pub mod keep;
 pub mod link;
 pub mod mounts;
 pub mod progress;
+mod opens;
+pub mod policy;
 pub mod tracker;
