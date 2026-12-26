@@ -24,7 +24,7 @@ at its new place until the move has finished.
 | Step | Feature | What it gives | Status |
 | --- | --- | --- | --- |
 | 1 | [Upload status](../feats/upload-status/design-upload-status.md) | Waiting, uploading with percentage and time left, on Google, and a notification when it is safe to delete the original | Proposed |
-| 2 | [Keep choices](../feats/keep-choices/design-keep-choices.md) | Keep on this PC, Keep for 30 days, Automatic or Cloud only, for each file or folder | Proposed |
+| 2 | [Keep choices](../feats/keep-choices/design-keep-choices.md) | Keep on this PC, Keep for 30 days, Automatic or Cloud only, for each file or folder | Approved |
 | 3 | [Queue](../feats/queue/design-queue.md) | Move, rename at the new place, then copy from there, all queued in advance | Proposed |
 | 4 | [File explorer](../feats/interface/design-interface.md) | Browsing, a details panel, and actions: download, open, rename and delete | Approved |
 

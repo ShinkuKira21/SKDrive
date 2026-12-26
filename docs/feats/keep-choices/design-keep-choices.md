@@ -1,6 +1,6 @@
 # Keep choices
 
-**Status:** Proposed on 26 December 2026. Awaiting the maintainer's approval.
+**Status:** Approved on 26 December 2026. Not built yet.
 
 Each file or folder gets one of four choices. The menu, the wording and the list column are in
 [Interface](../interface/design-interface.md#policy-choices). This document says what each choice
