@@ -137,7 +137,7 @@ sent while offline left the whole mount giving errors to every app until the con
 The mockups have no upload state in the file list. This design adds it, because it is why
 SKDrive exists: without it, a file still waiting on this PC looks the same as one on Google.
 
-- For Google Drive, it shows Waiting, Uploading, On Google, Nothing waiting or Unknown, exactly as
+- For Google Drive, it shows Waiting, Uploading, Finishing, On Google, Nothing waiting or Unknown, exactly as
   [Upload status](../upload-status/design-upload-status.md) defines them.
 - A folder says how many files inside it are not on Google yet. With none, it says
   Unknown if anything inside is, and Nothing waiting otherwise.
@@ -332,5 +332,5 @@ Source: the maintainer's mockups, 25 December 2026, and CJB knowledge
 
 ---
 
-*Last updated: 26 December 2026. Author(s): ShinkuKira21.*
+*Last updated: 27 December 2026. Author(s): ShinkuKira21.*
 *This document is a design.*

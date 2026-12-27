@@ -9,6 +9,7 @@ has been checked with one real upload.
 | --- | --- | --- |
 | Waiting | Only on this PC | No |
 | Uploading | On its way, with percentage and time left when they are known | No |
+| Finishing | rclone has just recorded the upload, and SKDrive looks once more to be sure | Not yet |
 | On Google | rclone recorded a finished upload | Yes |
 | Nothing waiting | The drive lists it and rclone has no record of it ([why](design-window-link.md#files-with-no-upload-record)) | Check on Google first |
 | Unknown | The record is unreadable or unclear, or the drive can't be checked | No |
@@ -51,5 +52,5 @@ Source: CJB knowledge `0531a73e-c731-4222-94f7-384e2ee2fbd0`, revision 1, and CJ
 
 ---
 
-*Last updated: 25 December 2026. Author(s): ShinkuKira21.*
+*Last updated: 27 December 2026. Author(s): ShinkuKira21.*
 *This document is a design.*
