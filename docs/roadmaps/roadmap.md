@@ -27,7 +27,7 @@ at its new place until the move has finished.
 | 2 | [Keep choices](../feats/keep-choices/design-keep-choices.md) | Keep on this PC, Keep for 30 days, Automatic or Cloud only, for each file or folder | Built |
 | 3 | [Queue](../feats/queue/design-queue.md) | Move, rename at the new place, then copy from there, all queued in advance | Proposed |
 | 4 | [File explorer](../feats/interface/design-interface.md) | Browsing, a details panel, and actions: download, open, rename and delete | Built |
-| 5 | [Shared with me](../feats/interface/design-interface.md#shared-with-me) | Looking at, opening and downloading what others have shared | Built on its lane |
+| 5 | [Shared with me](../feats/interface/design-interface.md#shared-with-me) | Looking at, opening and downloading what others have shared | Built |
 
 The first version has steps 1, 2 and 4 together. The queue follows.
 

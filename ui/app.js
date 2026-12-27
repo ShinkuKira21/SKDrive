@@ -42,6 +42,9 @@ let selected = new Set, cursor = null, anchor = null, panelOpen = innerWidth > 8
 const opening = new Map; // drive and path -> what is happening
 
 const driveNow = () => drives.find(d => d.id === place.drive);
+/** Shared with me holds other people's files, so nothing in it can be changed or kept. */
+const onlyRead = () => !!driveNow()?.shared;
+const driveIcon = d => d?.shared ? 'users' : 'google-drive-logo';
 const pathOf = i => join(place.path, i.name);
 const keyOf = (drive, path) => `${drive}\n${path}`;
 const stateOf = i => i.dir ? picture.folder(place.drive, pathOf(i), i.listedAt) : picture.file(place.drive, pathOf(i), i.listedAt);
@@ -64,6 +67,7 @@ const troubleText = (t, what, failed = 'couldn’t be opened') => ({
   unchecked: `${what} wasn’t deleted. SKDrive couldn’t ask Google whether it holds shortcuts to other folders. Try again in a moment`,
   partly: `${what} was only partly deleted. ${t?.detail || ''}`,
   no_background: 'Storage choices need SKDrive’s background program, and it isn’t running. Nothing was changed',
+  read_only: `${what} wasn’t changed. Shared with me is only for looking, opening and downloading`,
   in_cloud: 'Choose a folder on this PC. Downloads can’t go into a cloud drive',
 })[t?.kind] || `${what} ${failed}. ${t?.detail || t || ''}`;
 
@@ -159,6 +163,7 @@ function policyBox(items) {
 const bar = (percent, more = '') => `<span class="block overflow-hidden rounded-full bg-line ${more}"><span class="block h-full rounded-full bg-accent" style="width:${percent}%"></span></span>`;
 function statusBox(items) {
   const box = (name, colour, title, text, more = '') => `<div class="flex gap-3">${icon(name, `mt-0.5 text-2xl ${colour}`, true)}<div class="min-w-0 flex-1"><p class="text-[15px] font-semibold">${title}</p><p class="mt-0.5 text-mute">${text}</p>${more}</div></div>`;
+  if (onlyRead()) return box('users', 'text-accent', 'Shared with you', 'You can look, open and download here. To change something, use Google’s website.');
   const here = !items.length;
   const states = here ? [picture.folder(place.drive, place.path, folder.listedAt)] : items.map(stateOf);
   const has = is => states.filter(s => s.is === is), one = states.length === 1 && states[0], file = one && !here && !items[0].dir;
@@ -239,7 +244,7 @@ function googleNames(missing) {
 function emptyNote() {
   const missing = notHere();
   if (missing.length) return note('cloud-arrow-down', `${plural(missing.length, 'item')} on Google, not on this PC yet`, `${missing.length === 1 ? 'It opens' : 'They open'} from here once this drive catches up, usually within 5 minutes.`, googleNames(missing));
-  return google.is === 'compared' ? note('folder-open', 'This folder is empty', 'Copy files into it and they show here with their upload status.')
+  return google.is === 'compared' ? note('folder-open', 'This folder is empty', !onlyRead() ? 'Copy files into it and they show here with their upload status.' : place.path ? 'Nobody has put anything in it yet.' : 'What other people share with you shows here.')
     : google.is === 'asking' ? note('cloud', 'Checking Google…', 'Nothing shows on this PC yet.')
     : google.is === 'failed' ? note('cloud-slash', 'Nothing to show', 'Google couldn’t be asked just now, so this may be out of date. It doesn’t mean the folder is empty.')
     : note('folder-open', 'Nothing to show', 'Files added on Google’s website or another device can take a few minutes to appear.');
@@ -301,7 +306,7 @@ async function findDrives() {
 function draw() { drawFrame(); drawMain(); drawPanel(); }
 function drawFrame() {
   const files = place.view === 'files', d = driveNow();
-  $('drives').innerHTML = drives.map(d => `<button class="nav" data-drive="${esc(d.id)}" title="${esc(d.label)}${d.connected ? '' : ': disconnected'}" ${files && d.id === place.drive ? 'aria-current="page"' : ''}>${icon(d.connected ? 'google-drive-logo' : 'cloud-slash', 'text-lg')}<span class="min-w-0 max-[760px]:sr-only"><span class="block truncate">${esc(d.label)}</span>${d.connected ? '' : '<span class="block text-xs font-normal text-bad">Disconnected</span>'}</span></button>`).join('')
+  $('drives').innerHTML = drives.map(d => `<button class="nav" data-drive="${esc(d.id)}" title="${esc(d.label)}${d.connected ? '' : ': disconnected'}" ${files && d.id === place.drive ? 'aria-current="page"' : ''}>${icon(d.connected ? driveIcon(d) : 'cloud-slash', 'text-lg')}<span class="min-w-0 max-[760px]:sr-only"><span class="block truncate">${esc(d.label)}</span>${d.connected ? '' : '<span class="block text-xs font-normal text-bad">Disconnected</span>'}</span></button>`).join('')
     + (problems.length ? `<button class="nav" data-problems title="Drives SKDrive can’t use">${icon('warning', 'text-lg text-warn')}<span class="max-[760px]:sr-only">${plural(problems.length, 'drive')} can’t be used</span></button>` : '');
   $('nav-settings').toggleAttribute('aria-current', false);
   if (place.view === 'settings') $('nav-settings').setAttribute('aria-current', 'page');
@@ -501,6 +506,7 @@ async function save(items, choose = false) {
 /* ---------- deleting ---------- */
 /** Always asks first, and says what could be lost. */
 function askDelete(items) {
+  if (onlyRead()) return toast(troubleText({ kind: 'read_only' }, items.length === 1 ? items[0].name : plural(items.length, 'item')));
   const at = place, targets = items.filter(i => !opening.has(keyOf(at.drive, pathOf(i)))).map(i => ({ name: i.name, dir: i.dir, path: pathOf(i), is: stateOf(i).is }));
   if (!targets.length) return;
   const one = targets.length === 1 && targets[0], waiting = targets.filter(t => ['some', 'waiting', 'uploading', 'finishing', 'retrying'].includes(t.is)), unsure = targets.some(t => ['unknown', 'checking'].includes(t.is));
@@ -535,6 +541,7 @@ let renaming = null, moving = false; // the item being renamed, and whether its 
 const box = Object.assign(document.createElement('input'), { className: 'w-full rounded border border-accent bg-bg px-1.5 py-0.5 text-ink outline-none', spellcheck: false });
 box.setAttribute('aria-label', 'New name');
 function startRenaming(i) {
+  if (onlyRead()) return toast(troubleText({ kind: 'read_only' }, i.name));
   if (opening.has(keyOf(place.drive, pathOf(i)))) return;
   choose([i]); reveal(i);
   renaming = i; box.value = i.name; box.readOnly = false;
@@ -595,16 +602,16 @@ function drawPanel() {
   p.classList.toggle('hidden', !show); $('details').setAttribute('aria-pressed', panelOpen);
   if (!show) return;
   const items = [...selected], one = items.length === 1 && items[0], files = items.filter(i => !i.dir);
-  const t = one ? typeOf(one) : items.length ? [0, 'files', 'text-accent'] : place.path ? [0, 'folder-open', FOLDER[2]] : [0, 'google-drive-logo', 'text-accent'];
+  const t = one ? typeOf(one) : items.length ? [0, 'files', 'text-accent'] : place.path ? [0, 'folder-open', FOLDER[2]] : [0, driveIcon(driveNow()), 'text-accent'];
   const title = one ? one.name : items.length ? `${plural(items.length, 'item')} selected` : place.path ? base(place.path) : driveNow()?.label || '';
   const about = one ? one.dir ? 'Folder' : `${t[3]}, ${size(one.size)}` : items.length ? files.length ? `${size(files.reduce((n, i) => n + i.size, 0))} in ${plural(files.length, 'file')}` : 'Folders' : plural(folder.items.length, 'item') + (notHere().length ? ` on this PC, ${notHere().length.toLocaleString()} more on Google` : '');
   const busy = one && opening.get(keyOf(place.drive, pathOf(one)));
   if (!one || busy || menuFor !== keyOf(place.drive, pathOf(one))) menuFor = null;
   const html = `<div class="flex items-center gap-3 p-5">${icon(t[1], `text-4xl ${t[2]}`, true)}<div class="min-w-0 flex-1"><h2 class="text-[15px] leading-snug font-semibold break-words">${esc(title)}</h2><p class="text-mute">${about}</p></div></div>
     ${one || !items.length ? `<div class="relative flex gap-2 px-5 pb-5">${busy && (busy.percent !== null || busy.saving) ? '<button class="btn flex-1" data-act="stop">Stop</button>' : one ? openButton(one) : '<button class="btn btn-main flex-1" data-act="open">Open</button>'}<button class="btn flex-1" data-act="terminal">Open in Terminal</button></div>` : ''}
-    ${items.length ? `<div class="flex gap-2 px-5 pb-5 ${one ? '-mt-3' : ''}"><button class="btn flex-1" data-act="save" ${busy ? 'disabled' : ''}>Download</button>${one ? `<button class="btn flex-1" data-act="rename" ${busy ? 'disabled' : ''}>Rename</button>` : ''}<button class="btn flex-1 text-bad" data-act="delete" ${busy ? 'disabled' : ''}>Delete</button></div>` : ''}
+    ${items.length ? `<div class="flex gap-2 px-5 pb-5 ${one ? '-mt-3' : ''}"><button class="btn flex-1" data-act="save" ${busy ? 'disabled' : ''}>Download</button>${one && !onlyRead() ? `<button class="btn flex-1" data-act="rename" ${busy ? 'disabled' : ''}>Rename</button>` : ''}${onlyRead() ? '' : `<button class="btn flex-1 text-bad" data-act="delete" ${busy ? 'disabled' : ''}>Delete</button>`}</div>` : ''}
     <section class="border-t border-line p-5" aria-label="Upload status">${statusBox(items)}</section>
-    ${items.length ? `<section class="border-t border-line p-5">${policyBox(items)}</section>` : ''}
+    ${items.length && !onlyRead() ? `<section class="border-t border-line p-5">${policyBox(items)}</section>` : ''}
     ${one ? `<dl class="border-t border-line p-5"><dt class="text-xs text-mute">Modified</dt><dd>${one.modified ? new Date(one.modified).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : 'Unknown'}</dd></dl>` : items.length ? '' : '<p class="border-t border-line p-5 text-mute">Click a file or folder to see its details. Double-click to open it.</p>'}`;
   if (p.dataset.now === html) return;
   const focused = p.contains(document.activeElement) && (document.activeElement.dataset.act || 'open');
@@ -637,15 +644,15 @@ function showActions(i, x, y) {
   const files = text => ['folder-open', `${text} in ${esc(explorer())}`, '', () => openOutside('files', path, what)], terminal = ['terminal-window', 'Open in Terminal', '', () => openOutside('terminal', path, what)];
   const code = hasCode && !busy && ['code', 'Open with VS Code', '', () => open(i || { name: '', dir: true }, 'code', what)];
   const keep = items => [['download-simple', 'Download to Desktop', 'Ctrl+D', () => save(items)], ['folder-simple', 'Download to…', '', () => save(items, true)]];
-  const bin = items => ['trash', 'Delete', 'Del', () => askDelete(items)];
-  const policy = items => ['hard-drives', 'Policy', '', () => togglePolicies(items), 'policy'];
-  const change = i && !busy && [...keep([i]), ['pencil-simple', 'Rename', 'F2', () => startRenaming(i)], bin([i])];
+  const own = !onlyRead(), bin = items => own && ['trash', 'Delete', 'Del', () => askDelete(items)];
+  const policy = items => own && ['hard-drives', 'Policy', '', () => togglePolicies(items), 'policy'];
+  const change = i && !busy && [...keep([i]), own && ['pencil-simple', 'Rename', 'F2', () => startRenaming(i)], bin([i])];
   const groups = several ? [[policy(several)], [...keep(several), bin(several)]] : !i ? [[files('Open'), terminal, code], [['arrow-clockwise', 'Refresh', 'F5', refreshAll]]]
     : i.dir ? [[['folder', 'Open in SKDrive', 'Enter', () => open(i)], files('Open'), terminal, code], [policy([i])], change || []]
       : [busy ? [stop] : [['arrow-square-out', 'Open', 'Enter', () => open(i)], ['app-window', 'Open with…', '', () => open(i, 'chooser')], code], [files('Show Folder'), terminal], [policy([i])], change || []];
   actions = groups.flat().filter(Boolean);
   const m = $('menu');
-  m.innerHTML = groups.filter(g => g.length).map(g => g.filter(Boolean).map(a => `<button role="menuitem" tabindex="-1" class="menu-item" data-n="${actions.indexOf(a)}" ${a[4] ? 'data-policy aria-expanded="false"' : ''}>${icon(a[0], 'text-lg text-mute')}<span class="flex-1 truncate">${a[1]}</span>${a[2] && `<kbd class="font-sans text-xs text-mute">${a[2]}</kbd>`}${a[4] ? icon('caret-down', 'text-mute') : ''}</button>${a[4] ? '<div data-policies class="hidden"></div>' : ''}`).join('')).join('<div role="separator" class="mx-2 my-1 h-px bg-line"></div>');
+  m.innerHTML = groups.filter(g => g.some(Boolean)).map(g => g.filter(Boolean).map(a => `<button role="menuitem" tabindex="-1" class="menu-item" data-n="${actions.indexOf(a)}" ${a[4] ? 'data-policy aria-expanded="false"' : ''}>${icon(a[0], 'text-lg text-mute')}<span class="flex-1 truncate">${a[1]}</span>${a[2] && `<kbd class="font-sans text-xs text-mute">${a[2]}</kbd>`}${a[4] ? icon('caret-down', 'text-mute') : ''}</button>${a[4] ? '<div data-policies class="hidden"></div>' : ''}`).join('')).join('<div role="separator" class="mx-2 my-1 h-px bg-line"></div>');
   m.setAttribute('aria-label', `Actions for ${several ? plural(several.length, 'item') : what}`);
   m.classList.remove('hidden');
   m.style.left = `${Math.max(8, Math.min(x, innerWidth - m.offsetWidth - 8))}px`; m.style.top = `${y}px`; fitMenu();

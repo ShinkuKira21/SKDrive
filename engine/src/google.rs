@@ -38,6 +38,10 @@ fn rclone(mount: &Mount) -> Command {
     if let Some(config) = &mount.config {
         c.arg("--config").arg(config);
     }
+    if mount.shared {
+        // Without it rclone looks in My Drive, where the same path is another file or none.
+        c.arg("--drive-shared-with-me");
+    }
     c
 }
 
@@ -166,6 +170,9 @@ pub fn fetch<'a>(mount: &Mount, paths: impl Iterator<Item = &'a String>, to: &Pa
 
 /// Uploads one file as `path`. Google keeps the old contents until all of the new ones have arrived.
 pub fn send(mount: &Mount, from: &Path, path: &str) -> io::Result<()> {
+    if mount.shared {
+        return Err(io::Error::other("Shared with me is only read"));
+    }
     let mut c = rclone(mount);
     c.arg("copyto").arg(from).arg(inside(mount, path)).arg("--no-traverse");
     run(&mut c, || true).map(drop)

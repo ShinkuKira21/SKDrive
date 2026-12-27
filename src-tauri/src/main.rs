@@ -79,6 +79,10 @@ impl App {
     fn mount(&self, drive: &str) -> Result<Mount, Trouble> {
         lock(&self.mounts).iter().find(|m| m.id == drive).cloned().ok_or(Trouble::Disconnected)
     }
+    /// The drive, if things in it may be changed.
+    fn own(&self, drive: &str) -> Result<Mount, Trouble> {
+        self.mount(drive).and_then(|m| if m.shared { Err(Trouble::ReadOnly) } else { Ok(m) })
+    }
     fn waiting_on(&self, drive: &str) -> Arc<AtomicUsize> {
         lock(&self.unanswered).entry(drive.into()).or_default().clone()
     }
@@ -89,6 +93,8 @@ struct Drive {
     id: String,
     label: String,
     connected: bool,
+    /// Google's Shared with me, which is only read.
+    shared: bool,
 }
 
 #[derive(Serialize)]
@@ -155,7 +161,7 @@ async fn drives(app: AppHandle) -> Result<Drives, Trouble> {
         let drives = found
             .mounts
             .iter()
-            .map(|m| Drive { id: m.id.clone(), label: m.label.clone(), connected: is_connected(&m.path) })
+            .map(|m| Drive { id: m.id.clone(), label: m.label.clone(), connected: is_connected(&m.path), shared: m.shared })
             .collect();
         *lock(&app.state::<App>().mounts) = found.mounts;
         Ok(Drives { drives, problems: found.problems, code: files::has_code() })
@@ -410,7 +416,7 @@ async fn rename_item(app: AppHandle, drive: String, path: String, name: String) 
     away(move || {
         let state = app.state::<App>();
         let _busy = Busy::new(&state);
-        let mount = state.mount(&drive)?;
+        let mount = state.own(&drive)?;
         change::rename(&mount.path, &path, &name, || is_connected(&mount.path))?;
         // If the background program is off, there is nobody to tell, and the new name has no choice.
         let to = path.rfind('/').map_or_else(|| name.clone(), |i| format!("{}/{name}", &path[..i]));
@@ -426,7 +432,7 @@ async fn delete_item(app: AppHandle, drive: String, path: String) -> Result<(), 
     away(move || {
         let state = app.state::<App>();
         let _busy = Busy::new(&state);
-        let mount = state.mount(&drive)?;
+        let mount = state.own(&drive)?;
         change::delete(&mount.path, &path, || is_connected(&mount.path), || google::shortcut_in(&mount, &path))?;
         // Without the background program, the next one finds the file gone and bins an unchanged copy.
         let _ = ask(&Question::Deleted { drive, path });

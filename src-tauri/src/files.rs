@@ -47,6 +47,8 @@ pub enum Trouble {
     Partly(String),
     /// The desktop couldn't show its list of folders.
     NoFolders,
+    /// Shared with me is only read.
+    ReadOnly,
     /// Downloads can't go into a cloud drive.
     InCloud,
     /// The background program isn't running, and only it can do this.

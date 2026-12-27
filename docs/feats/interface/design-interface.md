@@ -154,6 +154,9 @@ anything through it either. Without that, the drive is listed under Drives SKDri
 | Upload status in the details panel | Says that it is only for looking, instead of anything about originals |
 | [What Google has](#what-google-has) | Compared with Shared with me itself |
 
+Checked on 27 December 2026 with rclone 1.76.1: a real Shared with me listed the same names in the mount and from Google, and
+refused writing. The window was tried with a local folder standing in for it. Opening a real shared file was not tried.
+
 Editing a shared file still works on Google's website, or through a shortcut to it in My Drive. Shared with me lists items by
 name, so when two people share something with the same name, the mounted folder may show only one of them.
 

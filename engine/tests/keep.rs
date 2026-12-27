@@ -517,3 +517,33 @@ fn google_is_asked_what_a_folder_holds() {
     assert!(google::names_in(&b.mount, "", Duration::from_millis(500)).is_err());
     assert!(begun.elapsed() < Duration::from_secs(5));
 }
+
+#[test]
+#[ignore = "needs rclone and FUSE"]
+fn shared_with_me_is_asked_for_by_name_and_never_changed() {
+    let mut b = Box_::new();
+    b.google("f.txt", "theirs");
+    b.choose("f.txt", Policy::Keep);
+    b.pass();
+    b.edit("f.txt", "edited here");
+    sleep(Duration::from_millis(150));
+    b.mount.shared = true;
+    b.again();
+    // An edit and a choice from before it was Shared with me go nowhere.
+    assert_eq!(b.pass(), []);
+    assert_eq!(b.read("google/f.txt"), "theirs");
+    assert!(google::send(&b.mount, &b.at("kept/Drive/f.txt"), "f.txt").is_err());
+    assert_eq!((b.read("google/f.txt"), b.names("google")), ("theirs".into(), vec!["f.txt".to_string()]));
+    let asked = b.keeper.answer(Question::Choose { drive: "t".into(), items: vec![("f.txt".into(), Some(Policy::Cloud))] });
+    assert!(matches!(asked, Answer::Failed { .. }));
+    // Every question to Google says which list it is about.
+    fs::write(b.at("fake"), format!("#!/bin/sh\necho \"$*\" >> '{}'\necho '[]'\n", b.at("asked").display())).unwrap();
+    fs::set_permissions(b.at("fake"), fs::Permissions::from_mode(0o755)).unwrap();
+    let m = Mount { rclone: b.at("fake"), ..b.mount.clone() };
+    google::names_in(&m, "", Duration::from_secs(5)).unwrap().unwrap();
+    google::look(&m, ["f.txt".to_string()].iter(), &b.at("list"), None).unwrap();
+    google::fetch(&m, ["f.txt".to_string()].iter(), &b.at("to"), &b.at("list"), || true).unwrap();
+    let asked = b.read("asked");
+    assert_eq!(asked.lines().count(), 3);
+    assert!(asked.lines().all(|l| l.contains("--drive-shared-with-me")), "{asked}");
+}

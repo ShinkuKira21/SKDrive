@@ -72,7 +72,7 @@ mod tests {
     #[test]
     fn only_a_whole_download_is_listed_until_it_is_cleared() {
         let d = tempfile::tempdir().unwrap();
-        let m = Mount { hides: Some(vec![]), id: "p".into(), label: "P".into(), path: "/none".into(), meta_root: d.path().join("vfsMeta/g"), socket: None, remote: "g:".into(), rclone: "rclone".into(), config: None, cache: d.path().into() };
+        let m = Mount { shared: false, hides: Some(vec![]), id: "p".into(), label: "P".into(), path: "/none".into(), meta_root: d.path().join("vfsMeta/g"), socket: None, remote: "g:".into(), rclone: "rclone".into(), config: None, cache: d.path().into() };
         let put = |name: &str, held: usize| {
             let at = m.buffered(name);
             fs::create_dir_all(at.parent().unwrap()).unwrap();
