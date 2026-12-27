@@ -1,4 +1,4 @@
-//! SKDrive's icon in the top bar. It shows whether files are uploading, a click shows a panel of
+//! SKDrive's icon in the top bar. It shows whether files are moving, a click shows a panel of
 //! uploads, and a right-click a menu.
 //!
 //! GNOME's Status Icons extension shows only the older X11 kind of icon: a tiny window that asks
@@ -68,7 +68,7 @@ type Failure = Box<dyn std::error::Error>;
 
 #[derive(Default)]
 struct Shared {
-    uploading: AtomicBool,
+    busy: AtomicBool,
     icon: Mutex<Option<(Arc<RustConnection>, Window)>>,
 }
 
@@ -81,8 +81,8 @@ impl Shared {
 pub struct Tray(Arc<Shared>);
 
 impl Tray {
-    pub fn show_uploading(&self, uploading: bool) {
-        if self.0.uploading.swap(uploading, Ordering::Relaxed) == uploading {
+    pub fn show_busy(&self, busy: bool) {
+        if self.0.busy.swap(busy, Ordering::Relaxed) == busy {
             return;
         }
         if let Some((x, icon)) = &*self.0.icon.lock().unwrap_or_else(PoisonError::into_inner) {
@@ -126,7 +126,7 @@ struct Picture {
 fn show(shared: &Shared, events: &Sender<Told>, unsent: &Unsent) -> Result<(), Failure> {
     let all = |set: [&[u8]; 4]| set.into_iter().map(read).collect::<Result<Vec<_>, _>>();
     let (idle, uploading) = (all(IDLE)?, all(UPLOADING)?);
-    let pictures = || if shared.uploading.load(Ordering::Relaxed) { &uploading } else { &idle };
+    let pictures = || if shared.busy.load(Ordering::Relaxed) { &uploading } else { &idle };
     let (x, screen) = x11rb::connect(None)?;
     let x = Arc::new(x);
     let root = x.setup().roots[screen].root;

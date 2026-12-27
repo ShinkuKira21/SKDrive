@@ -76,6 +76,11 @@ pub fn of(files: &Scan, socket: &Path) -> BTreeMap<String, Progress> {
     ask().map(|(q, s)| combine(files, q, &s)).unwrap_or_default()
 }
 
+/// Is rclone sending or reading anything now? Quick enough to ask between scans. No answer is a no.
+pub fn is_moving(socket: &Path) -> bool {
+    call::<Stats>(socket, "core/stats").is_ok_and(|s| !s.transferring.is_empty())
+}
+
 fn combine(files: &Scan, queue: Queue, stats: &Stats) -> BTreeMap<String, Progress> {
     let mut transfers = BTreeMap::new();
     for t in &stats.transferring {

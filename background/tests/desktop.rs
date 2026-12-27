@@ -1,6 +1,9 @@
 //! Runs the program against a real rclone mount of a local folder, on a message bus of its own with
 //! a stand-in desktop. Nothing goes to the internet or appears on the real desktop.
 //! Needs rclone, FUSE and dbus-daemon: `cargo test -p skdrive-background --test desktop -- --ignored`
+//!
+//! The temporary folder needs over 20 GB free, or no copy is kept. It must also be in a folder that belongs to root, such as
+//! /tmp or /dev/shm (`TMPDIR=/dev/shm`). In a folder of your own, the tests share one kept folder there and leave it behind.
 use skdrive_engine::{
     ask::{self, Answer, Question},
     buffer::State,

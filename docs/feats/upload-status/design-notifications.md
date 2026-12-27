@@ -87,8 +87,11 @@ While this program runs, SKDrive's icon shows in the top bar, so it can be seen 
 
   | Icon | When |
   | --- | --- |
-  | Idle: phoenix resting in a crescent moon | SKDrive knows of no file still waiting |
-  | Uploading: phoenix in flight | Any file is waiting or uploading, also while its drive can't be checked |
+  | Idle: phoenix resting in a crescent moon | SKDrive knows of no file still waiting, and nothing is downloading |
+  | Busy: phoenix in flight | Any file is waiting or uploading, also while its drive can't be checked, or any app is downloading a file from a drive |
+
+- Between scans it asks rclone once a second whether anything is moving, so the icon changes within about a second. Downloads
+  were added on 27 December 2026, when the maintainer saw the window say Downloading while the icon rested.
 
 - The idle icon is not a promise that a file is on Google. Only the notifications and the window say that.
 - Without the extension or X11 there is no icon, and nothing else changes. SKDrive waits, and the icon
