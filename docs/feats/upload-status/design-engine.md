@@ -49,6 +49,7 @@ Five things can mislead a reader:
 | 8 | Saved state is written to a new file, flushed, renamed into place, and its folder flushed | A forced shutdown can happen at any moment |
 | 9 | Saved state that can't be read is kept under another name and reported, not silently replaced | Followed files would be forgotten without a word |
 | 10 | A record is ignored when it is readable, `Dirty: false`, has no fingerprint, hasn't changed for a minute, and the buffer doesn't hold the file's contents. Any doubt keeps it `Unknown` | Trap 5. There is nothing on this PC to upload |
+| 11 | A followed file whose record says `OnGoogle`, but which rule 3 hasn't settled yet, is reported as `Finishing` | Otherwise it is in no list for a few seconds, or is called On Google too early |
 
 ## Worked examples
 
@@ -57,6 +58,7 @@ Each line is a series of scans of one file, and what the engine announces.
 | Scans | Announced |
 | --- | --- |
 | `Waiting`, `OnGoogle`, `OnGoogle` | On Google, once, at the third scan |
+| `Waiting`, `OnGoogle` | Nothing yet. The file is `Finishing` until the next scan |
 | `Waiting`, `OnGoogle`, `Waiting` | Nothing. It was edited, so it is still followed |
 | `Waiting`, `Unknown`, `OnGoogle`, `OnGoogle` | On Google, once |
 | `Unknown`, `OnGoogle`, `OnGoogle` | On Google, once |
@@ -109,5 +111,5 @@ CJB knowledge `0531a73e-c731-4222-94f7-384e2ee2fbd0`, revision 1.
 
 ---
 
-*Last updated: 25 December 2026. Author(s): ShinkuKira21.*
+*Last updated: 27 December 2026. Author(s): ShinkuKira21.*
 *This document is a design.*

@@ -101,7 +101,7 @@ Asked for by the maintainer on 26 December 2026, like OneDrive's on Windows. Unt
 | Part | What it shows |
 | --- | --- |
 | Top | SKDrive's logo and name, as in the window. Below them, how many files aren't on Google yet, "No uploads waiting", or why SKDrive can't say |
-| List | Files uploading, then waiting, then unknown, then finished with the newest first. An upload has a progress bar |
+| List | Files uploading, then finishing, then waiting, then unknown, then finished with the newest first. An upload has a progress bar |
 | Bottom | **Open in SKDrive**, which opens the window |
 
 - It says the same as the window's Transfers list, from the same [link](design-window-link.md), and changes while it is open.
@@ -149,5 +149,5 @@ The [file safety rules](../../philosophies/philosophy-file-safety.md), above all
 
 ---
 
-*Last updated: 26 December 2026. Author(s): ShinkuKira21.*
+*Last updated: 27 December 2026. Author(s): ShinkuKira21.*
 *This document is a design.*

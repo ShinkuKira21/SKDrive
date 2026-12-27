@@ -14,6 +14,8 @@ pub const MOST: usize = 30;
 #[derive(Debug, Clone, PartialEq)]
 pub enum Is {
     Uploading { percent: Option<u8>, seconds_left: Option<u64> },
+    /// Uploaded, and waiting for the engine's second look.
+    Finishing,
     Retrying(u32),
     Waiting,
     Unknown,
@@ -74,13 +76,14 @@ impl Picture {
     }
 
     pub fn shown(&self) -> Shown {
-        let (mut uploading, mut waiting, mut unknown) = (vec![], vec![], vec![]);
+        let (mut uploading, mut finishing, mut waiting, mut unknown) = (vec![], vec![], vec![], vec![]);
         let mut busy = BTreeSet::new();
         for (id, (files, live)) in self.drives.iter().filter(|(id, _)| !self.unread.contains(*id)) {
             for (path, file) in files.iter().filter(|(_, f)| f.state != State::OnGoogle) {
                 busy.insert((id.as_str(), path.as_str()));
                 let (to, is) = match (file.state, live.get(path)) {
                     (State::Unknown, _) => (&mut unknown, Is::Unknown),
+                    (State::Finishing, _) => (&mut finishing, Is::Finishing),
                     (_, Some(Progress::Uploading { percent, seconds_left, .. })) => {
                         (&mut uploading, Is::Uploading { percent: *percent, seconds_left: *seconds_left })
                     }
@@ -90,7 +93,7 @@ impl Picture {
                 to.push(Row { path: path.clone(), is });
             }
         }
-        let count = uploading.len() + waiting.len();
+        let count = uploading.len() + finishing.len() + waiting.len();
         let (top, tone) = self.top(count, unknown.len());
         // An earlier version being on Google says nothing about the one still waiting.
         let finished = self.finished.iter().filter(|f| !busy.contains(&(f.mount.as_str(), f.path.as_str()))).map(|f| Row {
@@ -100,7 +103,7 @@ impl Picture {
                 Outcome::Unconfirmed => Is::NotConfirmed(f.at),
             },
         });
-        let mut rows: Vec<Row> = uploading.into_iter().chain(waiting).chain(unknown).chain(finished).collect();
+        let mut rows: Vec<Row> = uploading.into_iter().chain(finishing).chain(waiting).chain(unknown).chain(finished).collect();
         let more = rows.len().saturating_sub(MOST);
         rows.truncate(MOST);
         Shown { top, tone, rows, more }
@@ -136,6 +139,7 @@ pub fn words(is: &Is, when: impl Fn(u64) -> String) -> String {
         }
         Is::Retrying(1) => "Failed once, will retry".into(),
         Is::Retrying(n) => format!("Failed {n} times, will retry"),
+        Is::Finishing => "Finishing".into(),
         Is::Waiting => "Waiting to upload".into(),
         Is::Unknown => "Unknown".into(),
         Is::OnGoogle(at) => format!("On Google, {}", when(*at)),
@@ -204,6 +208,18 @@ mod tests {
         assert_eq!(s.top, "3 files not on Google yet");
         let said: Vec<_> = s.rows.iter().map(|r| words(&r.is, |at| at.to_string())).collect();
         assert_eq!(said, ["Uploading 40%, a few seconds left", "Waiting to upload", "Failed 2 times, will retry", "Unknown", "On Google, 7", "Not confirmed, 7"]);
+    }
+
+    #[test]
+    fn a_finishing_file_stays_listed_and_is_not_called_on_google() {
+        let mut p = Picture::default();
+        p.apply(files("p", &[("a", State::Waiting), ("b", State::Finishing)]));
+        // An earlier version of the same file finished before.
+        p.apply(Message::Finished { files: vec![done("b", Outcome::OnGoogle)] });
+        p.apply(checked(&["p"], &[]));
+        let s = p.shown();
+        assert_eq!((s.top.as_str(), paths(&s)), ("2 files not on Google yet", vec!["b", "a"]));
+        assert_eq!(words(&s.rows[0].is, |_| String::new()), "Finishing");
     }
 
     #[test]

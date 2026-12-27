@@ -52,6 +52,11 @@ impl Engine {
             next.save(&self.state)?;
         }
         self.tracker = next;
+        for (path, f) in files.iter_mut().filter(|(_, f)| f.state == State::OnGoogle) {
+            if self.tracker.follows(&mount.id, path) {
+                f.state = State::Finishing; // rule 11
+            }
+        }
         Ok(Update { files, finished })
     }
 
@@ -98,11 +103,23 @@ mod tests {
         assert!(e.poll(&m).is_err());
         fs::rename(&away, &m.meta_root).unwrap();
         fs::write(m.meta_root.join("a"), UPLOADED).unwrap();
-        assert!(e.poll(&m).unwrap().finished.is_empty());
+        let first = e.poll(&m).unwrap();
+        assert!(first.finished.is_empty());
+        assert_eq!(first.files["a"].state, State::Finishing, "rule 11");
         thread::sleep(SETTLE);
-        assert_eq!(e.poll(&m).unwrap().finished[0].outcome, Outcome::OnGoogle);
+        let second = e.poll(&m).unwrap();
+        assert_eq!((second.finished[0].outcome, second.files["a"].state), (Outcome::OnGoogle, State::OnGoogle));
         assert!(e.poll(&m).unwrap().finished.is_empty());
         assert_eq!(e.history().count(), 1);
+    }
+
+    #[test]
+    fn rule_11_a_file_that_was_already_there_is_not_finishing() {
+        let (d, m) = setup();
+        fs::create_dir(&m.meta_root).unwrap();
+        fs::write(m.meta_root.join("a"), UPLOADED).unwrap();
+        let (mut e, _) = Engine::open(d.path().join("s.json")).unwrap();
+        assert_eq!(e.poll(&m).unwrap().files["a"].state, State::OnGoogle);
     }
 
     #[test]

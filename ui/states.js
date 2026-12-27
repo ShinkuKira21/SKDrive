@@ -29,7 +29,7 @@ export class Picture {
         if (f.state === 'on_google') continue;
         for (const p of parents(path)) {
           const c = d.folders.get(p) || { waiting: 0, unknown: 0 };
-          c[f.state === 'waiting' ? 'waiting' : 'unknown']++;
+          c[f.state === 'waiting' || f.state === 'finishing' ? 'waiting' : 'unknown']++;
           d.folders.set(p, c);
         }
       }
@@ -71,7 +71,7 @@ export class Picture {
     if (blank) return { is: blank };
     const f = Object.hasOwn(d.files, path) && d.files[path];
     if (!f) return { is: this.#settled(d, listedAt) ? 'nothing' : 'checking' };
-    if (f.state === 'on_google') return { is: 'on_google' };
+    if (f.state === 'on_google' || f.state === 'finishing') return { is: f.state };
     if (f.state !== 'waiting') return { is: 'unknown' };
     const p = Object.hasOwn(d.live, path) && d.live[path];
     if (p?.kind === 'uploading') return { is: 'uploading', percent: p.percent, left: p.seconds_left, speed: p.speed };
@@ -101,7 +101,7 @@ export class Picture {
       const c = k?.folders.get(path);
       return { ...all, is: !c ? 'done' : c.full ? 'no_room' : 'pending', ...(c && { pending: c.pending }), ...c?.full && { needed: c.full.needed, free: c.full.free } };
     }
-    const f = k && Object.hasOwn(k.files, path) && k.files[path], up = this.drives.get(drive)?.files, waiting = up && Object.hasOwn(up, path) && up[path].state === 'waiting';
+    const f = k && Object.hasOwn(k.files, path) && k.files[path], up = this.drives.get(drive)?.files, waiting = up && Object.hasOwn(up, path) && ['waiting', 'finishing'].includes(up[path].state);
     if (!keeps) return { ...all, is: policy === 'cloud' && waiting ? 'after_upload' : f && f.is !== 'cleared' && f.is !== 'cant_keep' ? 'clearing' : 'done' };
     if (!f) return { ...all, is: waiting ? 'after_upload' : 'soon' };
     return { ...all, ...f, is: f.is === 'kept' ? 'done' : f.is === 'later' ? waiting ? 'after_upload' : 'soon' : f.is };
@@ -109,7 +109,7 @@ export class Picture {
 
   /** Everything that isn't finished, for Transfers. `unread` counts drives that can't be checked. */
   transfers() {
-    const uploading = [], waiting = [], unknown = [];
+    const uploading = [], finishing = [], waiting = [], unknown = [];
     let unread = 0, total = 0, sent = 0;
     for (const [drive, d] of this.drives) {
       if (d.read === false) { unread++; continue; }
@@ -117,17 +117,17 @@ export class Picture {
         if (f.state === 'on_google') continue;
         const s = this.file(drive, path, 0), row = { drive, path, size: f.size, state: s };
         if (s.is === 'checking') continue;
-        (s.is === 'uploading' ? uploading : s.is === 'unknown' ? unknown : waiting).push(row);
-        if (s.is !== 'unknown') { total += f.size; sent += Math.min(f.size, d.live[path]?.sent || 0); }
+        (s.is === 'uploading' ? uploading : s.is === 'finishing' ? finishing : s.is === 'unknown' ? unknown : waiting).push(row);
+        if (s.is !== 'unknown') { total += f.size; sent += s.is === 'finishing' ? f.size : Math.min(f.size, d.live[path]?.sent || 0); }
       }
     }
-    return { uploading, waiting, unknown, unread, total, sent, count: uploading.length + waiting.length };
+    return { uploading, finishing, waiting, unknown, unread, total, sent, count: uploading.length + finishing.length + waiting.length };
   }
 }
 
 /** Folders first, then by the chosen column, then by name. */
 const names = new Intl.Collator(undefined, { numeric: true });
-const RANK = { some: 0, waiting: 0, retrying: 0, uploading: 1, unknown: 2, checking: 3, nothing: 4, on_google: 5 };
+const RANK = { some: 0, waiting: 0, retrying: 0, uploading: 1, finishing: 1, unknown: 2, checking: 3, nothing: 4, on_google: 5 };
 const KEEP = { keep: 0, thirty: 1, auto: 2, cloud: 3 };
 export function sorted(items, key, down, stateOf, storageOf) {
   const of = { name: () => 0, status: i => RANK[stateOf(i).is], storage: i => KEEP[storageOf(i).policy] ?? 4, size: i => i.size, modified: i => -i.modified }[key];

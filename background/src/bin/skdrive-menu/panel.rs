@@ -99,13 +99,18 @@ fn draw_row(row: &Row) -> gtk::Box {
     // The end tells two similar names apart, and holds the type.
     title.set_ellipsize(pango::EllipsizeMode::Middle);
     middle.add(&title);
-    if let Is::Uploading { percent: Some(percent), .. } = row.is {
+    let percent = match row.is {
+        Is::Uploading { percent, .. } => percent,
+        Is::Finishing => Some(100),
+        _ => None,
+    };
+    if let Some(percent) = percent {
         let bar = gtk::ProgressBar::new();
         bar.set_fraction(f64::from(percent) / 100.0);
         middle.add(&bar);
     }
     let (sign, colour) = match row.is {
-        Is::Uploading { .. } => ("go-up-symbolic", "accent"),
+        Is::Uploading { .. } | Is::Finishing => ("go-up-symbolic", "accent"),
         Is::Waiting => ("document-open-recent-symbolic", "mute"),
         Is::OnGoogle(_) => ("object-select-symbolic", "good"),
         Is::Retrying(_) | Is::Unknown | Is::NotConfirmed(_) => ("dialog-warning-symbolic", "warn"),

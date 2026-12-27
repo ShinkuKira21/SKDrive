@@ -22,6 +22,9 @@ pub enum State {
     Waiting,
     /// rclone finished the upload and recorded Google's copy.
     OnGoogle,
+    /// It says `OnGoogle`, but hasn't said so for long enough to be believed (rules 3 and 11).
+    /// `scan` never gives this: only the engine, which knows what is being followed.
+    Finishing,
     /// The record can't be read or isn't clear, so nothing is promised.
     Unknown,
 }

@@ -45,6 +45,12 @@ step. A list of 5,000 files is about 500 KB, and is sent only when something in 
 Browsing doesn't need the link. The window finds the drives with the engine's own search, which only
 reads. Without the link folders still open, and only the upload states are missing.
 
+## Finishing
+
+The engine waits for a second look before it calls an upload finished (its [rule 3](design-engine.md#rules)). For those few seconds
+the file is **Finishing**: it stays in Transfers and in the top bar panel, below the files uploading, and still counts as
+not on Google yet. The upload column says Finishing too, never On Google. Added on 27 December 2026, with version 3 of the link.
+
 ## Files with no upload record
 
 rclone keeps a record only while a file is in its buffer, and clears uploaded files after a while.
@@ -73,7 +79,8 @@ says how many files are not on Google yet, or Unknown, or Nothing waiting.
 | --- | --- |
 | Record says waiting, with progress at 40% | Uploading, 40% |
 | Record says waiting, no progress | Waiting |
-| Record says on Google | On Google |
+| Record says on Google, not yet seen twice | Finishing. The original is still to be kept |
+| Record says on Google, seen twice | On Google |
 | Listed, no record, one "Checked" since | Checking |
 | Listed, no record, two "Checked" since | Nothing waiting |
 | Background program killed while a row says On Google | Unknown, within 10 seconds |
@@ -103,5 +110,5 @@ The [file safety rules](../../philosophies/philosophy-file-safety.md), above all
 
 ---
 
-*Last updated: 25 December 2026. Author(s): ShinkuKira21.*
+*Last updated: 27 December 2026. Author(s): ShinkuKira21.*
 *This document is a design.*
