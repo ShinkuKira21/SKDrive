@@ -121,7 +121,72 @@ Not tested: Google sign-in, real Google errors, quotas, Google Docs, shortcuts a
 check for them; more than one drive; a buffer on a second disk; opening a file that no app
 handles; files changed on the website or another device; the 30 days running out; the finished
 notification on KDE; clicking the panel and menu on Xfce; the status icons package without the
-other GNOME extensions installed; Fedora and Ubuntu.
+other GNOME extensions installed; Ubuntu (Fedora is below).
+
+### Fedora 45 (27 December 2026)
+
+Tested the same public `master` (`fd96067`) on Fedora 45 Workstation: GNOME 51.1 on Wayland,
+SELinux enforcing. No other desktop was installed. The public `master` has the same README as in
+the Debian test, so its faults were expected to repeat.
+
+**Verdict: works with changes. It does not work from the README alone.** It needs fewer changes
+than Debian, and has one new fault: Open in Terminal opens the home folder. No file was shown as
+On Google before the stand-in folder held all of it.
+
+| Part | Result | Evidence | Cause and proposed fix |
+| --- | --- | --- | --- |
+| 1. Install by the README | **Fail** | `cargo` was missing, then the GLib development files | As on Debian: the README names no packages. Two are enough here |
+| 2. Uploads, with the README's mount command | **Fail** | With no `--vfs-cache-mode`, a running upload (2.6 of 6.3 MB arrived) showed **Nothing waiting** and **No uploads waiting** | As on Debian |
+| 2. Uploads, with a write cache | Pass | Waiting, then On Google, for one file, several, spaces and accents, an empty file, a failing destination, a rewrite part-way, rclone killed part-way and a reboot part-way. Checksums matched | |
+| 2. Percentages, as the README links | Pass | Fedora's rclone 1.76.1 made the socket, and SKDrive showed Uploading with a percentage | |
+| 3. Window | **Fail** for Open in Terminal, otherwise pass | Browse, open a text file, rename and delete (both matched the stand-in), download, all four storage choices, new files kept or Cloud only. Open in Terminal opened Ptyxis in the home folder, not the folder shown | Ptyxis's app entry has `X-TerminalArgDir=--working-directory`, so `terminal_args` returns that flag alone (`src-tauri/src/apps.rs:191`) and never reaches its Ptyxis branch (line 196), which adds `--new-window`. Ptyxis ignores the folder without it; with it, the terminal opened in the right folder. Check for Ptyxis first, and add that entry line to the test |
+| 4. Notifications, icon and panel | Pass after one added package | The finished notification, icon, panel, menu, Open and Exit. Without the extension there is no icon and nothing says why | Fedora ships it as `gnome-shell-extension-status-icons`, and it needs a new sign-in and enabling |
+| 5. Restart | Pass | The background program and the icon came back at sign-in, and an interrupted upload finished | |
+| 6. Update and remove | Pass for the background program, **fail** for an open window | An update kept it off after it was turned off in Settings; `--remove` stopped it. A window that was open kept running. The kept files stay | As on Debian |
+
+| Desktop | Window | Notifications | Top bar icon | Starts at sign-in |
+| --- | --- | --- | --- | --- |
+| GNOME 51 | Pass except Open in Terminal | Pass | Pass with the extension | Pass |
+
+**SELinux:** no denial named SKDrive, rclone or `fusermount`. The only denials were from the
+sign-in screen (`gdm`), and they were there before SKDrive was installed.
+
+#### Packages
+
+| For | Fedora 45 |
+| --- | --- |
+| Building | `cargo webkit2gtk4.1-devel` (which bring `rust`, `gcc` and the GTK and GLib development files). The test image already had `git`, `curl` and `pkgconf-pkg-config` |
+| Rust | Fedora's own 1.100.1 builds it. rustup is not needed |
+| Running | `rclone`. Fedora's 1.76.1 works with percentages |
+| GNOME icon | `gnome-shell-extension-status-icons` |
+
+#### Compared with Debian 13
+
+| | Debian 13 | Fedora 45 |
+| --- | --- | --- |
+| Packages to build | `build-essential git curl pkg-config libwebkit2gtk-4.1-dev` | `cargo webkit2gtk4.1-devel`, with `git curl pkgconf-pkg-config` if missing |
+| Where Rust comes from | rustup | Fedora |
+| Distribution's Rust | Too old (1.85.1) | New enough (1.100.1) |
+| Distribution's rclone | 1.60.1: the percentages file stops the mount | 1.76.1: percentages work |
+| README mount command | Nothing waiting during an upload | The same |
+| Open in Terminal | Pass | **Fail** with Ptyxis |
+| GNOME icon | Needs the extension | The same |
+| Window left open by `--remove` | Yes | The same |
+
+For Fedora, the README needs the package line above, the same whole mount example, the extension's
+package and the note about closing the window. It needs no Rust or rclone version warning on
+Fedora 45.
+
+#### How it was tested, and what was not
+
+As on Debian, with the same stand-in. The virtual machine started from a copy of a clean system
+disk, grown from 30 GB to 36 GB. A leftover build folder setting and disk entry from the machine it
+was copied from were removed. That image had all GNOME extensions switched off after a GNOME Shell
+crash during its first setup; they were switched back on before the icon test. Fedora's Software app
+installed system updates by itself during the run.
+
+Not tested: what the Debian list above names, and on Fedora also the uploading notification and
+icon animation, opening a folder in the file explorer, and desktops other than GNOME.
 
 ---
 
