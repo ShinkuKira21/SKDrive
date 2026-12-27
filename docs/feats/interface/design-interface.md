@@ -133,6 +133,30 @@ Making the mount refresh was tried first in a sandbox, and rejected. rclone's `v
 [SKDrive's private socket](../upload-status/design-live-progress.md), and allowing it would allow much more. A `SIGHUP` signal
 sent while offline left the whole mount giving errors to every app until the connection returned.
 
+## Shared with me
+
+Asked for by the maintainer on 27 December 2026. Google keeps what other people have shared in a list of its own, outside
+My Drive. It gets its own row in the sidebar, with an icon of two people and always last. Adding it takes
+[one more mount service](../../../README.md#shared-with-me), with rclone's `--drive-shared-with-me`.
+
+**It is for looking, opening and downloading only.** The service must have `--read-only`, so no other app can change
+anything through it either. Without that, the drive is listed under Drives SKDrive can't use, and the reason says what to add.
+
+- These files belong to other people, and a rename or delete can reach everyone who has them.
+- A new file put at the top of Shared with me can't become shared by being there.
+- Changing things there can't be tested without changing someone's shared folder, which the
+  [file safety rules](../../philosophies/philosophy-file-safety.md) forbid.
+
+| Part | In Shared with me |
+| --- | --- |
+| Browsing, search, Open, Open in Terminal, Download | As in any drive |
+| Rename, Delete and Policy | Not offered. The window and the background program refuse them too |
+| Upload status in the details panel | Says that it is only for looking, instead of anything about originals |
+| [What Google has](#what-google-has) | Compared with Shared with me itself |
+
+Editing a shared file still works on Google's website, or through a shortcut to it in My Drive. Shared with me lists items by
+name, so when two people share something with the same name, the mounted folder may show only one of them.
+
 ## Upload column
 
 The mockups have no upload state in the file list. This design adds it, because it is why

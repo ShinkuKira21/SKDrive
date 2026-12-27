@@ -205,6 +205,8 @@ The window says so, and Exit in the top bar menu says so when an edit is waiting
 - **OneDrive:** Keep on this PC and Automatic only, until its upload state can be read.
 - **Shared folders:** all four choices. A changed copy is uploaded for everyone, as saving in the
   Google folder does now.
+- **[Shared with me](../interface/design-interface.md#shared-with-me):** none, because SKDrive only reads it. An edited copy
+  could never be sent back.
 
 ## How it will be checked
 
@@ -244,5 +246,5 @@ Source: CJB knowledge `db0bff35-bfc6-40e7-b681-0370d28d895d`, revision 4.
 
 ---
 
-*Last updated: 26 December 2026. Author(s): ShinkuKira21.*
+*Last updated: 27 December 2026. Author(s): ShinkuKira21.*
 *This document is a design.*
