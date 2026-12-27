@@ -45,7 +45,7 @@ Still open for the first version:
 - Delete refuses a folder that is a shortcut. That is tested with a stand-in, but not yet with a real Google shortcut.
 - [OneDrive](../feats/interface/design-interface.md#onedrive): whether its upload states can be read has to be checked.
 - What [Keep choices](../feats/keep-choices/design-keep-choices.md#not-built-yet) leaves out.
-- There is no packaged installer or first-time setup.
+- There is no first-time setup in the window. The [packages](../feats/packaging/design-packaging.md) come with written steps.
 
 After that comes the queue. It has open questions to answer before it can be built.
 

@@ -15,7 +15,7 @@ pub fn installed() -> Option<PathBuf> {
 /// If a window is open already, it shows that instead.
 pub fn open() {
     let Some(window) = installed() else {
-        return eprintln!("SKDrive's window isn't installed beside this program. Run src-tauri/install.sh");
+        return eprintln!("SKDrive's window isn't installed beside this program. Install SKDrive again");
     };
     thread::spawn(move || {
         // As its own unit. Started directly, it would close whenever this service stops.

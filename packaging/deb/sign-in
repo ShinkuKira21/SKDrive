@@ -1,0 +1,37 @@
+#!/bin/sh
+# Runs as the person signing in, and as everyone signed in when the package is installed or updated (`sign-in installed`).
+# Starts the background program, unless they turned it off in Settings.
+set -eu
+unit=skdrive-background.service
+state="${XDG_STATE_HOME:-$HOME/.local/state}/skdrive"
+seen="$state/set-up"
+ask() { systemctl --user "$@"; }
+ask daemon-reload
+
+# A copy that install.sh put in the home folder would hide this one.
+own="$HOME/.config/systemd/user/$unit"
+if [ -f "$own" ] && grep -qxF 'ExecStart=%h/.local/bin/skdrive-background' "$own"; then
+    was=$(ask is-enabled "$unit" 2>/dev/null || true)
+    ask disable --now "$unit" || true
+    data="${XDG_DATA_HOME:-$HOME/.local/share}"
+    rm -f "$own" "$HOME/.local/bin/skdrive-background" "$HOME/.local/bin/skdrive-menu" "$HOME/.local/bin/skdrive" \
+        "${XDG_CONFIG_HOME:-$HOME/.config}/autostart/skdrive-background.desktop" \
+        "$data/applications/skdrive.desktop" "$data/icons/hicolor/scalable/apps/skdrive.svg"
+    for n in 16 22 24 32; do rm -f "$data/icons/hicolor/${n}x$n/apps/skdrive.png"; done
+    ask daemon-reload
+    mkdir -p "$state"
+    if [ "$was" = disabled ]; then touch "$seen"; else rm -f "$seen"; fi
+fi
+
+if [ ! -e "$seen" ]; then
+    ask enable "$unit"
+    mkdir -p "$state"
+    touch "$seen"
+fi
+ask is-enabled --quiet "$unit" || exit 0
+if [ "${1:-}" != installed ]; then
+    ask start "$unit"
+elif ask show-environment | grep -qE '^(WAYLAND_)?DISPLAY='; then
+    # Not for someone who is only signed in through ssh.
+    ask restart "$unit"
+fi

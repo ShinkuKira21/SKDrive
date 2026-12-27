@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds SKDrive's window and adds it to the app menu, for this user only.
+# Installs SKDrive's window, building it if needed, and adds it to the app menu, for this user only.
 # `install.sh --remove` undoes it. The background program has its own install.sh.
 set -eu
 bin="$HOME/.local/bin/skdrive"
@@ -28,9 +28,14 @@ if [ "${1:-}" = --remove ]; then
 fi
 
 cd "$(dirname "$0")"
-cargo build --release --locked --target-dir ../target
+# A release has the programs already built.
+built=../bin
+if [ ! -d "$built" ]; then
+    cargo build --release --locked --target-dir ../target
+    built=../target/release
+fi
 # Replaced in one step, so an update works while the old one is running.
-install -Dm 755 ../target/release/skdrive "$bin.new"
+install -Dm 755 "$built/skdrive" "$bin.new"
 mv "$bin.new" "$bin"
 install -Dm 644 icons/icon.svg "$icons/scalable/apps/skdrive.svg"
 for n in 16 22 24 32; do install -Dm 644 "icons/small-$n.png" "$icons/${n}x$n/apps/skdrive.png"; done

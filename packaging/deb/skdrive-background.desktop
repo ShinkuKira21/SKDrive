@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=SKDrive background program
+Comment=Starts SKDrive's background program, unless it was turned off
+Exec=/usr/lib/skdrive/sign-in
+Icon=skdrive
+NoDisplay=true

@@ -1,0 +1,11 @@
+#!/bin/sh
+set -e
+[ "$1" = configure ] && [ -d /run/systemd/system ] || exit 0
+cd /
+loginctl list-users --no-legend 2>/dev/null | while read -r uid name _; do
+    [ "$uid" -ge 1000 ] && [ -S "/run/user/$uid/bus" ] || continue
+    home=$(getent passwd "$uid" | cut -d: -f6)
+    runuser -u "$name" -- env HOME="$home" XDG_RUNTIME_DIR="/run/user/$uid" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" \
+        /usr/lib/skdrive/sign-in installed </dev/null || echo "SKDrive starts for $name at the next sign-in."
+done
+exit 0
