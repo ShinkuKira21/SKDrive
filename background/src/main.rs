@@ -13,11 +13,13 @@ use notify::{Desktop, Event, Shown};
 use serde::{Deserialize, Serialize};
 use signal_hook::{consts::SIGTERM, iterator::Signals};
 use skdrive_engine::{
-    ask,
+    ask::{self, Answer, Question},
+    downloads::Downloads,
     engine::Engine,
+    here::Checker,
     keep::{self, Keeper, Note},
     link::{socket_in, Server},
-    mounts::{discover, is_connected, Folders, Found},
+    mounts::{discover, is_connected, Folders, Found, Mount},
     progress,
 };
 use std::{
@@ -113,6 +115,9 @@ struct App {
     last_text: Option<Text>,
     /// Tells SKDrive's window what was seen. Notifications don't depend on it.
     link: Option<Server>,
+    /// Whether finished files are still in their drives.
+    checker: Checker,
+    downloads: Downloads,
     keeper: Arc<Keeper>,
     log: Log,
 }
@@ -140,6 +145,7 @@ impl App {
                 if is_connected(&m.path) {
                     self.trouble.remove(&m.id);
                     let live = m.socket.as_deref().map(|s| progress::of(&u.files, s)).unwrap_or_default();
+                    self.downloads.update(m, &u.files, &live, at);
                     seen.push((m.id.as_str(), Some((u.files, live))));
                     continue;
                 }
@@ -151,9 +157,18 @@ impl App {
             let (place, mut drives) = self.keeper.view();
             drives.retain(|id, _| self.found.mounts.iter().any(|m| m.id == *id));
             link.show_kept(place, drives);
+            link.show_downloaded(self.downloads.ended());
             let look = seen.iter().map(|(id, s)| (*id, s.as_ref().map(|(files, live)| (files, live.clone()))));
-            link.show(look.collect(), self.engine.history());
+            let read = |m: &&Mount| seen.iter().any(|(id, s)| *id == m.id && s.is_some());
+            let connected: Vec<_> = self.found.mounts.iter().filter(read).map(|m| (m.id.as_str(), m.path.as_path())).collect();
+            link.show(look.collect(), self.checker.check(&connected, self.engine.history()));
         }
+    }
+
+    fn clear(&mut self, until: u64) {
+        self.downloads.clear(until);
+        let cleared = self.engine.clear(until);
+        self.log.note("can't clear the list", cleared);
     }
 
     /// Only while holding the lock, because it replaces a socket left by an earlier run.
@@ -282,14 +297,22 @@ fn run() -> Result<(), Box<dyn Error>> {
         trouble: HashMap::new(),
         last_text: None,
         link: None,
+        checker: Checker::default(),
+        downloads: Downloads::default(),
         keeper: keeper.clone(),
         log: Log::default(),
     };
     app.open_link(&folders);
     app.look_for_mounts(&folders);
     if !folders.runtime.is_empty() {
-        let k = keeper.clone();
-        let served = ask::serve(&ask::socket_in(Path::new(&folders.runtime)), move |q| k.answer(q));
+        let (k, tell) = (keeper.clone(), events.clone());
+        let served = ask::serve(&ask::socket_in(Path::new(&folders.runtime)), move |q| match q {
+            Question::ClearEnded { until } => match tell.send(Event::Clear(until)) {
+                Ok(()) => Answer::Done { before: vec![] },
+                Err(e) => Answer::Failed { why: e.to_string() },
+            },
+            q => k.answer(q),
+        });
         app.log.note("the window can't change storage choices", served);
     }
     let (k, tell) = (keeper.clone(), events.clone());
@@ -317,6 +340,11 @@ fn run() -> Result<(), Box<dyn Error>> {
             match event {
                 Event::Dismissed(id) => app.dismissed(id),
                 Event::Open => window::open(),
+                Event::Clear(until) => {
+                    app.clear(until);
+                    // Looks again now, which shows the emptier list.
+                    break;
+                }
                 Event::Kept(note) => {
                     let sent = app.desktop.announce(&about(&note), "dialog-information-symbolic");
                     app.log.note("can't show a notification", sent);

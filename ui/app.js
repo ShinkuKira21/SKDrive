@@ -318,8 +318,10 @@ const linkText = () => ({
   not_running: ['Upload status is off', 'Click to turn it on'],
   other_version: ['Restart SKDrive', 'It was updated while open'],
 })[picture.link] || ['Can’t check uploads', 'Keep the originals. Trying again'];
-/** Files being downloaded in this window, to open them or to keep a copy. */
-const downloads = () => [...opening].filter(([, o]) => o.percent !== null || o.saving).map(([key, o]) => { const cut = key.indexOf('\n'); return { drive: key.slice(0, cut), path: key.slice(cut + 1), size: o.size, down: o }; });
+/** Files being downloaded in this window, to open them or to keep a copy. Only these can be stopped here. */
+const ownDownloads = () => [...opening].filter(([, o]) => o.percent !== null || o.saving).map(([key, o]) => { const cut = key.indexOf('\n'); return { drive: key.slice(0, cut), path: key.slice(cut + 1), size: o.size, down: o }; });
+/** Those, and what other apps are reading from the drives. */
+const downloads = () => { const own = ownDownloads(); return [...own, ...picture.downloads().now.filter(n => !own.some(o => o.drive === n.drive && o.path === n.path)).map(n => ({ ...n, down: { percent: n.percent, other: true } }))]; };
 /** The status button: gold while something is moving, and clear while idle. */
 function drawTray() {
   const t = picture.transfers(), down = downloads().length, on = picture.link === 'on', blind = !on || (t.unread > 0 && t.unread === picture.drives.size);
@@ -702,26 +704,28 @@ function showTransfers(on) {
   if (on) { p.scrollTop = 0; drawTransfers(); }
 }
 function openTransfersView() { showTransfers(false); if (place.view !== 'transfers') go({ view: 'transfers' }); }
+const GONE = 'Uploaded, then deleted, moved or renamed. Keep any originals you still need.';
+const UNCHECKED = 'Uploaded, but SKDrive can’t see now whether they are still in the drive. Keep the originals.';
 function drawTransfers() {
   const m = $('transfers'), t = picture.transfers();
   if (m.dataset.open !== 'true') return;
   const label = id => drives.find(d => d.id === id)?.label || id;
-  const say = r => r.down ? r.down.percent === null ? 'Preparing download' : `Downloading ${r.down.percent}%`
-    : r.outcome ? `${r.outcome === 'on_google' ? 'On Google' : 'Not confirmed'}, ${day(r.at * 1000)}`
+  const say = r => r.down ? r.down.percent === null ? r.down.other ? 'Downloading' : 'Preparing download' : `Downloading ${r.down.percent}%`
+    : r.outcome ? { on_google: `On Google, ${day(r.at * 1000)}`, unconfirmed: `Not confirmed, ${day(r.at * 1000)}`, unchecked: `Uploaded ${day(r.at * 1000)}, not checked since`, gone: 'No longer in the drive', downloaded: `Downloaded, ${day(r.at * 1000)}` }[r.outcome]
     : r.state.is === 'uploading' ? [r.state.percent === null ? 'Uploading' : `Uploading ${r.state.percent}%`, r.state.left === null || r.state.left === undefined ? '' : `${time(r.state.left)} left`].filter(Boolean).join(', ')
     : r.state.is === 'retrying' ? `Failed ${r.state.tries === 1 ? 'once' : `${r.state.tries} times`}, will retry` : r.state.is === 'finishing' ? 'Finishing' : r.state.is === 'waiting' ? 'Waiting to upload' : 'Unknown';
   const row = r => {
     const k = typeOf({ name: r.path }), moving = r.down || ['uploading', 'finishing', 'waiting', 'retrying'].includes(r.state?.is), where = [label(r.drive), ...r.path.split('/')].join(' / ');
-    return `<li class="flex items-center"><button data-drive="${esc(r.drive)}" data-file="${esc(r.path)}" title="${esc(where)}${r.size ? `, ${size(r.size)}` : ''}" class="flex min-w-0 flex-1 items-center gap-2 rounded-md px-1.5 py-1.5 text-left hover:bg-hover">${icon(k[1], `text-2xl ${k[2]}`, true)}<span class="min-w-0 flex-1"><span class="block truncate font-medium">${esc(base(r.path))}</span>${moving ? bar(r.state?.is === 'finishing' ? 100 : (r.down || r.state).percent || 0, 'my-1 h-1') : ''}<span class="block text-xs ${r.outcome === 'on_google' || moving ? 'text-mute' : 'text-warn'}">${say(r)}</span></span>${r.outcome === 'on_google' ? icon('cloud-check', 'text-lg text-good', true) : ''}</button>${r.down ? `<button class="rounded-md px-1.5 py-1 text-xs font-medium text-accent hover:bg-hover" data-stop="${esc(r.path)}" data-in="${esc(r.drive)}" aria-label="Stop downloading ${esc(base(r.path))}">Stop</button>` : ''}</li>`;
+    return `<li class="flex items-center"><button data-drive="${esc(r.drive)}" data-file="${esc(r.path)}" title="${esc(where)}${r.size ? `, ${size(r.size)}` : ''}" class="flex min-w-0 flex-1 items-center gap-2 rounded-md px-1.5 py-1.5 text-left hover:bg-hover">${icon(k[1], `text-2xl ${k[2]}`, true)}<span class="min-w-0 flex-1"><span class="block truncate font-medium">${esc(base(r.path))}</span><span class="block truncate text-xs text-mute">${esc([label(r.drive), ...r.path.split('/').slice(0, -1)].join(' / '))}</span>${moving ? bar(r.state?.is === 'finishing' ? 100 : (r.down || r.state).percent || 0, 'my-1 h-1') : ''}<span class="block text-xs ${moving || (r.outcome && r.outcome !== 'unconfirmed') ? 'text-mute' : 'text-warn'}">${say(r)}</span></span>${r.outcome === 'on_google' ? icon('cloud-check', 'text-lg text-good', true) : ''}</button>${r.down && !r.down.other ? `<button class="rounded-md px-1.5 py-1 text-xs font-medium text-accent hover:bg-hover" data-stop="${esc(r.path)}" data-in="${esc(r.drive)}" aria-label="Stop downloading ${esc(base(r.path))}">Stop</button>` : ''}</li>`;
   };
   // A long queue is cut short. The heading still counts all of it.
   const group = (title, text, list) => list.length ? `<section class="mb-3"><h2 class="px-1.5 font-semibold">${title} (${list.length.toLocaleString()})</h2>${text ? `<p class="px-1.5 text-xs text-mute">${text}</p>` : ''}<ul class="mt-1">${list.slice(0, 100).map(row).join('')}</ul>${list.length > 100 ? `<p class="px-1.5 py-1 text-xs text-mute">And ${(list.length - 100).toLocaleString()} more</p>` : ''}</section>` : '';
-  const done = picture.finished.map(f => ({ drive: f.mount, path: f.path, size: f.size, at: f.at, outcome: f.outcome })), warn = text => `<p class="mb-3 px-1.5 text-xs text-warn">${text}</p>`, on = picture.link === 'on';
-  const ups = on ? [...t.uploading, ...t.finishing, ...t.waiting, ...t.unknown] : [], unsure = done.filter(f => f.outcome !== 'on_google'), safe = done.filter(f => f.outcome === 'on_google');
+  const done = picture.past(), warn = text => `<p class="mb-3 px-1.5 text-xs text-warn">${text}</p>`, on = picture.link === 'on';
+  const ups = on ? [...t.uploading, ...t.finishing, ...t.waiting, ...t.unknown] : [], of = outcome => done.filter(f => f.outcome === outcome);
   const off = { connecting: '<p class="mb-3 px-1.5 text-mute">Checking uploads. This takes a few seconds.</p>', other_version: warn('Restart SKDrive. It was updated while it was open, so it can’t say what has uploaded.'),
     not_running: `${warn('SKDrive’s background program isn’t running, so files show Unknown. Keep the originals until it is back.')}<button data-start class="btn btn-main mb-3 w-full">Turn it on</button>` }[picture.link] || warn('Uploads can’t be checked. Keep the originals. SKDrive is trying again.');
   const lists = group('Current', ups.length ? 'Keep the originals of uploads.' : '', [...downloads(), ...ups])
-    + (on ? group('Not confirmed', 'Renamed, deleted or cleared before SKDrive saw them finish. Keep the originals.', unsure) + group('Completed', '', safe) : '');
+    + (on ? group('Not confirmed', 'Renamed, deleted or cleared before SKDrive saw them finish. Keep the originals.', of('unconfirmed')) + group('Completed', '', of('on_google')) + group('Downloaded', '', picture.downloads().ended) + group('Not checked', UNCHECKED, of('unchecked')) + group('No longer in the drive', GONE, of('gone')) : '');
   const html = `<div class="sticky top-0 z-10 flex items-center justify-between border-b border-line bg-bg py-1 pr-1 pl-3"><h1 class="font-semibold">Transfers</h1><button data-maximise="1" title="Maximise" aria-label="Maximise Transfers" class="grid size-7 place-content-center rounded-md hover:bg-hover">${icon('arrows-out-simple', 'text-base')}</button></div><div class="px-1.5 pt-2.5">${!on ? off : t.unread ? warn(`${plural(t.unread, 'drive')} can’t be checked, so uploads to ${t.unread === 1 ? 'it' : 'them'} are missing here. Keep the originals.`) : ''}${lists || (on ? '<p class="mb-3 px-1.5 text-mute">Nothing uploading or downloading. Files you copy into a drive show here.</p>' : '')}</div>`;
   putList(m, html, m, () => m);
 }
@@ -730,10 +734,10 @@ function drawTransfersView() {
   const m = $('main'), t = picture.transfers();
   const label = id => drives.find(d => d.id === id)?.label || id;
   const downs = downloads(), say = s => s.is === 'uploading' ? [s.percent === null ? 'Uploading' : `${s.percent}%`, s.left === null || s.left === undefined ? '' : `${time(s.left)} left`].filter(Boolean).join(', ') : s.is === 'retrying' ? `Failed ${s.tries === 1 ? 'once' : `${s.tries} times`}, will retry` : s.is === 'finishing' ? 'Finishing' : s.is === 'waiting' ? 'Waiting' : 'Unknown';
-  const row = r => { const k = typeOf({ name: r.path }); return `<li class="flex items-center gap-2"><button data-drive="${esc(r.drive)}" data-file="${esc(r.path)}" title="Show in its folder" class="flex min-w-0 flex-1 items-center gap-3 rounded-lg px-3 py-2.5 text-left hover:bg-hover">${icon(k[1], `text-3xl ${k[2]}`, true)}<span class="min-w-0 flex-1"><span class="flex items-baseline justify-between gap-4"><span class="truncate font-medium">${esc(base(r.path))}</span><span class="shrink-0 text-mute tabular-nums">${r.down ? r.down.percent === null ? 'Preparing' : `${r.down.percent}%` : r.at ? day(r.at * 1000) : say(r.state)}</span></span>${(r.down || r.state?.is === 'uploading') && (r.down || r.state).percent !== null ? bar((r.down || r.state).percent, 'my-1.5 h-1.5') : ''}<span class="block truncate text-xs text-mute">${esc([label(r.drive), ...r.path.split('/').slice(0, -1)].join(' / '))}${r.size ? `, ${size(r.size)}` : ''}</span></span></button>${r.down ? `<button class="btn" data-stop="${esc(r.path)}" data-in="${esc(r.drive)}" aria-label="Stop downloading ${esc(base(r.path))}">Stop</button>` : ''}</li>`; };
+  const row = r => { const k = typeOf({ name: r.path }); return `<li class="flex items-center gap-2"><button data-drive="${esc(r.drive)}" data-file="${esc(r.path)}" title="Show in its folder" class="flex min-w-0 flex-1 items-center gap-3 rounded-lg px-3 py-2.5 text-left hover:bg-hover">${icon(k[1], `text-3xl ${k[2]}`, true)}<span class="min-w-0 flex-1"><span class="flex items-baseline justify-between gap-4"><span class="truncate font-medium">${esc(base(r.path))}</span><span class="shrink-0 text-mute tabular-nums">${r.down ? r.down.percent === null ? r.down.other ? 'Downloading' : 'Preparing' : `${r.down.percent}%` : r.at ? day(r.at * 1000) : say(r.state)}</span></span>${(r.down || r.state?.is === 'uploading') && (r.down || r.state).percent !== null ? bar((r.down || r.state).percent, 'my-1.5 h-1.5') : ''}<span class="block truncate text-xs text-mute">${esc([label(r.drive), ...r.path.split('/').slice(0, -1)].join(' / '))}${r.size ? `, ${size(r.size)}` : ''}</span></span></button>${r.down && !r.down.other ? `<button class="btn" data-stop="${esc(r.path)}" data-in="${esc(r.drive)}" aria-label="Stop downloading ${esc(base(r.path))}">Stop</button>` : ''}</li>`; };
   // A long queue is cut short. The heading still counts all of it.
   const group = (title, text, list) => list.length ? `<section class="mb-7"><h2 class="px-3 text-[15px] font-semibold">${title} (${list.length.toLocaleString()})</h2><p class="mb-1.5 px-3 text-mute">${text}</p><ul>${list.slice(0, 100).map(row).join('')}</ul>${list.length > 100 ? `<p class="px-3 py-2 text-mute">And ${(list.length - 100).toLocaleString()} more</p>` : ''}</section>` : '';
-  const done = picture.finished.map(f => ({ drive: f.mount, path: f.path, size: f.size, at: f.at, outcome: f.outcome }));
+  const done = picture.past(), of = outcome => done.filter(f => f.outcome === outcome);
   const moving = group('Downloading', 'Coming from the drive to this PC.', downs);
   let html;
   if (picture.link === 'connecting') html = note('clock', 'Checking uploads', 'This takes a few seconds.');
@@ -745,8 +749,10 @@ function drawTransfersView() {
       + group('Uploading', 'Keep the originals until these finish.', t.uploading)
       + group('Finishing', 'SKDrive is making sure these uploaded. Keep the originals for a few more seconds.', t.finishing) + group('Waiting', 'Only on this PC so far. Keep the originals.', t.waiting)
       + group('Unknown', 'SKDrive can’t read what happened to these. Keep the originals.', t.unknown)
-      + group('Not confirmed', 'Renamed, deleted or cleared before SKDrive saw them finish. Keep the originals.', done.filter(f => f.outcome !== 'on_google'))
-      + group('On Google', 'It was safe to delete the originals once these finished.', done.filter(f => f.outcome === 'on_google'));
+      + group('Not confirmed', 'Renamed, deleted or cleared before SKDrive saw them finish. Keep the originals.', of('unconfirmed'))
+      + group('On Google', 'These uploaded, and are still in the drive.', of('on_google'))
+      + group('Downloaded', 'Copied from the drive to this PC.', picture.downloads().ended)
+      + group('Not checked', UNCHECKED, of('unchecked')) + group('No longer in the drive', GONE, of('gone'));
     html = all ? `<div data-scroll class="min-h-0 flex-1 overflow-auto px-3 py-6"><div class="mx-auto max-w-2xl">${all}</div></div>` : note('cloud-check', 'Nothing uploading or downloading', 'Files you copy into a drive show here until they’re on Google. Downloads show here too.');
   }
   if (picture.link !== 'on' && moving) html = `<div data-scroll class="min-h-0 flex-1 overflow-auto px-3 py-6"><div class="mx-auto max-w-2xl">${moving}${html}</div></div>`;

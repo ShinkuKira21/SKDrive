@@ -67,6 +67,13 @@ test('rule 2: one unread drive does not hide another', () => {
   assert.equal(p.transfers().unread, 1);
 });
 
+test('only a finished file still in its drive is called on Google, and one uploading again is left out', () => {
+  const p = setup({ a: f('waiting'), b: f('on_google') });
+  const done = (path, here, outcome = 'on_google') => ({ mount: 'g', path, size: 5, at: 7, outcome, here });
+  p.apply({ type: 'finished', files: [done('a', 'yes'), done('b', 'yes'), done('c', 'gone'), done('d', 'unchecked'), done('e'), done('f', 'yes', 'unconfirmed')] }, 3);
+  assert.deepEqual(p.past().map(f => [f.path, f.outcome]), [['b', 'on_google'], ['c', 'gone'], ['d', 'unchecked'], ['e', 'unchecked'], ['f', 'unconfirmed']]);
+});
+
 test('nothing is said before the first scan is reported', () => {
   const p = new Picture();
   assert.equal(p.file('g', 'a', 0).is, 'checking');
@@ -135,4 +142,21 @@ test('a storage choice covers what is inside it, and says how far it has got', (
   assert.equal(at('k/a'), 'keep unavailable');
   p.lost('lost');
   assert.deepEqual(p.storage('d', 'k/a'), { policy: null });
+});
+
+test('downloads by any app are listed, and one that starts again is not also listed as ended', () => {
+  const p = new Picture();
+  p.apply({ type: 'files', drive: 'd', files: { a: { state: 'on_google', size: 9 }, up: { state: 'waiting', size: 5 } } }, 1);
+  p.apply({ type: 'progress', drive: 'd', files: { a: { kind: 'downloading', percent: 40, seconds_left: 3 }, new: { kind: 'downloading', percent: null, seconds_left: null }, up: { kind: 'uploading', percent: 1, sent: 1 } } }, 1);
+  p.apply({ type: 'downloaded', files: [{ mount: 'd', path: 'b', size: 2, at: 7 }, { mount: 'd', path: 'a', size: 9, at: 3 }] }, 1);
+  p.apply({ type: 'checked', read: ['d'], unread: [] }, 1);
+  assert.deepEqual(p.downloads(), {
+    now: [{ drive: 'd', path: 'a', size: 9, percent: 40 }, { drive: 'd', path: 'new', size: 0, percent: null }],
+    ended: [{ drive: 'd', path: 'b', size: 2, at: 7, outcome: 'downloaded' }],
+  });
+  // It says nothing about uploads: the file is as much on Google as before.
+  assert.equal(p.file('d', 'a', 0).is, 'on_google');
+  assert.equal(p.transfers().count, 1);
+  p.lost('lost');
+  assert.deepEqual(p.downloads(), { now: [], ended: [] });
 });

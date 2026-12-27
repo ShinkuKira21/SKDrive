@@ -1,6 +1,6 @@
 //! How the window asks the background program to change a storage choice: one JSON question and one
 //! answer over a private socket. Only the background program writes the choices, so two programs can
-//! never save over each other. The upload states use a different socket, which stays one-way.
+//! never save over each other. The panel's Clear uses it too. The upload states use a different socket, which stays one-way.
 use crate::policy::Policy;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -31,6 +31,8 @@ pub enum Question {
     Renamed { drive: String, from: String, to: String },
     /// SKDrive deleted something, so its choice and kept copy go too.
     Deleted { drive: String, path: String },
+    /// Empty the list of uploads and downloads that ended, up to this time in seconds since 1970.
+    ClearEnded { until: u64 },
     /// May the kept copy be opened, or has Google something newer?
     Open { drive: String, path: String },
 }

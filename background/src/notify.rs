@@ -24,6 +24,8 @@ pub enum Event {
     Dismissed(u32),
     /// The button on a notification was pressed.
     Open,
+    /// The panel's Clear: empty the list of what ended up to this time.
+    Clear(u64),
     /// The service is being stopped.
     Stop,
     /// Something happened to a kept copy that a person should know.
