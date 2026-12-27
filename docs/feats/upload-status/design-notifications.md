@@ -94,6 +94,7 @@ While this program runs, SKDrive's icon shows in the top bar, so it can be seen 
   were added on 27 December 2026, when the maintainer saw the window say Downloading while the icon rested.
 
 - The idle icon is not a promise that a file is on Google. Only the notifications and the window say that.
+- The icon names its smallest size, because Xfce hides one that doesn't.
 - Without the extension or X11 there is no icon, and nothing else changes. SKDrive waits, and the icon
   appears when the extension is turned on.
 
@@ -124,6 +125,9 @@ Asked for by the maintainer on 26 December 2026, like OneDrive's on Windows. Unt
 
 - A systemd user service, started with the desktop session and restarted if it crashes. `background/install.sh`
   sets it up for one user, and `--remove` undoes it.
+- systemd is told that the desktop session has started by GNOME and KDE Plasma, but not by every desktop. Xfce
+  is one that doesn't. `install.sh` therefore also adds a sign-in entry, `skdrive-background.desktop`, that starts
+  the service on other desktops. It does nothing if the service is already running or was turned off.
 - It can be turned off [in Settings](../interface/design-interface.md#running-in-the-background). Stopping it closes the
   progress notification, which would otherwise never change again. Updating it with `install.sh` leaves it off.
 - It is the only program that opens the engine's saved state. Two would overwrite each other's

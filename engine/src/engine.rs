@@ -1,7 +1,7 @@
 //! Ties it together: scan a mount's buffer, work out what finished, and save before saying so.
 use crate::{
     buffer::{self, Scan, State},
-    mounts::Mount,
+    mounts::{is_connected, Mount},
     tracker::{Finished, Tracker},
 };
 use std::{
@@ -39,6 +39,10 @@ impl Engine {
     /// On an error nothing is forgotten, and the next call tries again.
     pub fn poll(&mut self, mount: &Mount) -> io::Result<Update> {
         let mut files = match buffer::scan(&mount.meta_root) {
+            // rclone makes this folder before it connects, so its records must be somewhere else.
+            Err(e) if e.kind() == io::ErrorKind::NotFound && is_connected(&mount.path) => {
+                return Err(io::Error::other(format!("rclone keeps no records in {}. Is {} an alias for another remote?", mount.meta_root.display(), mount.remote)));
+            }
             // Nothing has been buffered yet.
             Err(e) if e.kind() == io::ErrorKind::NotFound && !self.tracker.follows_any(&mount.id) => Scan::new(),
             scan => scan?,

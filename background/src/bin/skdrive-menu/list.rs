@@ -311,6 +311,9 @@ mod tests {
         assert_eq!((p.shown().top.as_str(), paths(&p.shown())), ("1 file not on Google yet. 1 drive can’t be checked", vec!["a"]));
         p.apply(files("p", &[]));
         assert_eq!(p.shown().top, "1 drive can’t be checked");
+        // Every drive is one SKDrive can't use.
+        p.apply(checked(&[], &["q"]));
+        assert_eq!((p.shown().top.as_str(), p.shown().tone), ("1 drive can’t be checked", Tone::Warn));
         // No longer watched at all.
         p.apply(checked(&["p"], &[]));
         assert_eq!(p.shown().top, "No uploads waiting");

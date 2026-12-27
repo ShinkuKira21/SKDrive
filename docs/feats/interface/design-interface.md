@@ -197,6 +197,9 @@ background**. It is on after installing.
   the switch stays on and says that it starts at the next sign-in.
 - If the background program isn't installed, the switch can't be used and says why.
 
+Removing SKDrive with `install.sh --remove` closes its window first. If a download, rename or delete is still running,
+nothing is removed and it says to close the window.
+
 ## Right-click menu
 
 | Right-click on | Menu |

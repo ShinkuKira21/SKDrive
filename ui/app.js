@@ -349,7 +349,7 @@ function drawMain() {
   if (place.view === 'transfers') return drawTransfersView();
   if (place.view === 'settings') return drawSettings();
   const m = $('main'), name = esc(driveNow()?.label || 'The drive');
-  if (!place.drive) { m.innerHTML = found ? note('google-drive-logo', 'No drives found', 'SKDrive shows Google Drive folders that are mounted on this PC with rclone.') : ''; return; }
+  if (!place.drive) { m.innerHTML = !found ? '' : problems.length ? note('warning', `${plural(problems.length, 'drive')} can’t be used`, 'SKDrive can’t show the files or check uploads. Keep the originals.', '<button class="btn mt-3" data-why>See why</button>') : note('google-drive-logo', 'No drives found', 'SKDrive shows Google Drive folders that are mounted on this PC with rclone.'); return; }
   if (folder.is === 'loading') {
     m.innerHTML = '<div class="loading space-y-1 p-3 pt-11" role="status" aria-label="Loading folder"></div>';
     const mine = visit; // A folder that opens at once shouldn't flash grey bars.
@@ -785,6 +785,7 @@ function listClick(e) {
 }
 $('main').addEventListener('click', e => {
   if (listClick(e)) return;
+  if (e.target.closest('[data-why]')) return $('nav-settings').click();
   const s = e.target.closest('[data-sort]');
   if (s) { const key = s.dataset.sort; sort = [key, sort[0] === key && !sort[1]]; shown = null; drawMain(); $('main').querySelector(`[data-sort="${key}"]`).focus({ focusVisible: false }); }
 });

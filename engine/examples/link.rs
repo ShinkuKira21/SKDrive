@@ -43,7 +43,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             }
             (m.id.as_str(), u)
         });
-        let look = look.collect();
+        let look = look.chain(found.problems.iter().map(|p| (p.id(), None))).collect();
         link.show_downloaded(downloads.ended());
         let connected: Vec<_> = seen.iter().filter(|(_, u)| u.is_some()).map(|(m, _)| (m.id.as_str(), m.path.as_path())).collect();
         link.show(look, checker.check(&connected, engine.history()));

@@ -161,9 +161,10 @@ impl App {
             link.show_kept(place, drives);
             link.show_downloaded(self.downloads.ended());
             let look = seen.iter().map(|(id, s)| (*id, s.as_ref().map(|(files, live)| (files, live.clone()))));
+            let refused = self.found.problems.iter().map(|p| (p.id(), None));
             let read = |m: &&Mount| seen.iter().any(|(id, s)| *id == m.id && s.is_some());
             let connected: Vec<_> = self.found.mounts.iter().filter(read).map(|m| (m.id.as_str(), m.path.as_path())).collect();
-            link.show(look.collect(), self.checker.check(&connected, self.engine.history()));
+            link.show(look.chain(refused).collect(), self.checker.check(&connected, self.engine.history()));
         }
     }
 
@@ -253,7 +254,7 @@ impl App {
         }
         let known = |id: &str| {
             found.mounts.iter().any(|m| m.id == id)
-                || found.problems.iter().any(|p| p.service == format!("gdrive-{id}.service"))
+                || found.problems.iter().any(|p| p.id() == id)
         };
         self.unsaved |= self.saved.batch.forget_other_mounts(known);
         self.trouble.retain(|id, _| known(id));
