@@ -42,6 +42,18 @@ made on Arch Linux wouldn't run on Debian 13.
   and keeps the choice of on or off. SKDrive's records and kept files aren't touched.
 - Removing the package stops the background program and asks the window to close. Records, kept files and drives stay.
 
+## Checked
+
+On 27 December 2026, before the first release:
+
+- The packages install, find every library and are removed cleanly in new Debian 13 and Ubuntu 24.04 containers.
+- With a real systemd in a Debian 13 container: the first start, an update while on and while turned off, installing
+  over an archive's copy, and removal. There was never more than one copy running.
+- The window tests pass with the packaged programs on Arch Linux, except one that needs a button only debug builds have.
+- `deploy.sh`'s refusals, and its publishing, against a stand-in for GitHub.
+
+Not checked: the `.deb` on a real desktop, any of it on Fedora or Debian 12, and connecting to Google by the written steps.
+
 ## Not covered
 
 - No package manager offers updates, because there is no repository for one. Each update is a download.
