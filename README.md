@@ -63,31 +63,109 @@ Next on the [roadmap](docs/roadmaps/roadmap.md): a queue for moves and renames.
 
 ## Try it
 
-You need:
+There is no ready-made package yet, so you build SKDrive yourself. These steps were tested on Debian 13 and
+Fedora 45.
 
-- Rust, WebKitGTK 4.1 and [rclone](https://rclone.org)
-- Google Drive already mounted with rclone, by a systemd user service named `gdrive-NAME.service`
-  whose command looks like `rclone mount REMOTE: /your/folder --cache-dir /your/cache`. Leave
-  `--vfs-write-back` at its usual 5 seconds or longer, or small new files can upload before SKDrive
-  notices them, and then they aren't kept on this PC
+### 1. Install what it needs
 
-Then, from a clone of this repository, install the background program. It tracks uploads and sends the
-notifications:
+**Fedora 45**
+
+```bash
+sudo dnf install git cargo webkit2gtk4.1-devel rclone
+```
+
+**Debian 13**
+
+```bash
+sudo apt install build-essential git curl pkg-config libwebkit2gtk-4.1-dev rclone fuse3
+```
+
+Debian's own Rust is too old, so also install the current one from [rustup.rs](https://rustup.rs), then open a
+new terminal.
+
+**Other systems** need a current Rust, the WebKitGTK 4.1 development files and [rclone](https://rclone.org).
+
+### 2. Mount Google Drive
+
+Already have an rclone mount? It must be a systemd user service named `gdrive-NAME.service`, and its command
+must have `--cache-dir` and `--vfs-cache-mode full`. Otherwise SKDrive can't follow its uploads, and lists it
+under **Drives SKDrive can't use**.
+
+If you don't, first [connect rclone to Google Drive](https://rclone.org/drive/), and call the remote `gdrive`.
+Then make the folder for your drive:
+
+```bash
+mkdir -p ~/GoogleDrive ~/.config/systemd/user
+```
+
+Save this as `~/.config/systemd/user/gdrive-personal.service`:
+
+```ini
+[Unit]
+Description=Google Drive
+
+[Service]
+Type=notify
+ExecStart=/usr/bin/rclone mount gdrive: %h/GoogleDrive --cache-dir %h/.cache/skdrive-rclone --vfs-cache-mode full
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target
+```
+
+Start it now, and at every sign-in:
+
+```bash
+systemctl --user enable --now gdrive-personal.service
+```
+
+If you add `--vfs-write-back`, keep it at 5 seconds or longer. With less, small new files can upload before
+SKDrive notices them, and then they aren't kept on this PC.
+
+### 3. Install SKDrive
+
+```bash
+git clone https://github.com/ShinkuKira21/SKDrive.git
+cd SKDrive
+```
+
+The background program tracks uploads and sends the notifications:
 
 ```bash
 background/install.sh
 ```
 
-And add the window to your app menu:
+The window goes in your app menu:
 
 ```bash
 src-tauri/install.sh
 ```
 
-Both install for your user only, and `--remove` undoes either one. Without the background program
-the window still browses, but every file says Unknown and new files aren't kept. Percentages need
-[one small extra file](docs/feats/upload-status/design-live-progress.md#turning-it-on) beside each
-mount service.
+Both install for your user only. Without the background program the window still browses, but every file says
+Unknown and new files aren't kept.
+
+### Optional extras
+
+- **The top bar icon on GNOME** needs an extension. Install `gnome-shell-extension-status-icons`, sign out and
+  in again, then turn on **Status Icons** in the Extensions app. Other desktops may show the icon by themselves.
+  On Xfce it didn't appear in our test.
+- **Upload percentages** need [one small extra file](docs/feats/upload-status/design-live-progress.md#turning-it-on)
+  beside each mount service, and a recent rclone. Fedora 45's 1.76.1 works. Don't add the file with Debian 13's
+  1.60.1, because the drive then won't start.
+
+### Remove it
+
+```bash
+background/install.sh --remove
+```
+
+```bash
+src-tauri/install.sh --remove
+```
+
+This also closes the window. Your drives, the files in `SKDrive Kept` and SKDrive's records in
+`~/.local/state/skdrive` stay.
 
 ## Working on SKDrive
 
