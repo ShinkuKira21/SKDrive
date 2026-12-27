@@ -90,6 +90,14 @@ test('names that JavaScript knows are still only names', () => {
   assert.equal(p.file('g', 'constructor', 1).is, 'nothing');
 });
 
+test('a finishing file stays in Transfers and is never On Google', () => {
+  const p = setup({ 'A/a': f('finishing', 100), b: f('waiting', 50) }, { 'A/a': { kind: 'uploading', percent: 30, sent: 30 } });
+  assert.deepEqual(p.file('g', 'A/a', 0), { is: 'finishing' });
+  assert.deepEqual(p.folder('g', 'A', 0), { is: 'some', waiting: 1 });
+  const t = p.transfers();
+  assert.deepEqual([t.count, t.finishing.length, t.uploading.length, t.waiting.length, t.total, t.sent], [2, 1, 0, 1, 150, 100]);
+});
+
 test('transfers add up what is left', () => {
   const p = setup({ a: f('waiting', 100), b: f('waiting', 50), c: f('on_google', 9), d: f('unknown') },
     { a: { kind: 'uploading', percent: 30, sent: 30, speed: null, seconds_left: null } });

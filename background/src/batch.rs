@@ -91,6 +91,10 @@ impl Batch {
             let state = scan.get(path).map(|e| e.state);
             let (stage, patience) = match state {
                 Some(State::Waiting) => continue,
+                Some(State::Finishing) => {
+                    m.odd = None;
+                    continue;
+                }
                 Some(State::OnGoogle) => (Stage::OnGoogle, LOST_REPORT),
                 Some(State::Unknown) => (Stage::Unconfirmed, UNREADABLE),
                 None => (Stage::Unconfirmed, LOST_REPORT),
@@ -237,7 +241,7 @@ mod tests {
     fn after(t: Instant, secs: u64) -> Instant {
         t + Duration::from_secs(secs)
     }
-    use State::{OnGoogle as G, Unknown as U, Waiting as W};
+    use State::{Finishing as F, OnGoogle as G, Unknown as U, Waiting as W};
 
     #[test]
     fn files_join_and_the_batch_ends_once_all_are_on_google() {
@@ -262,6 +266,17 @@ mod tests {
         b.update("p", &scan(&[("a", G, 1), ("b", W, 1)]), &[done("a", 1, Outcome::OnGoogle)], t, 0);
         assert!(b.update("p", &scan(&[("a", W, 2), ("b", W, 1)]), &[], t, 0));
         assert_eq!(b.counts().on_google, 0);
+    }
+
+    #[test]
+    fn a_finishing_file_is_still_waited_for() {
+        let (mut b, t) = (Batch::default(), Instant::now());
+        b.update("p", &scan(&[("a", W, 1)]), &[], t, 0);
+        b.update("p", &scan(&[("a", F, 1)]), &[], after(t, 3), 0);
+        b.update("p", &scan(&[("a", F, 1)]), &[], after(t, 60), 0);
+        assert!(!b.is_finished());
+        b.update("p", &scan(&[("a", G, 1)]), &[done("a", 1, Outcome::OnGoogle)], after(t, 63), 0);
+        assert_eq!((b.is_finished(), b.counts().on_google), (true, 1));
     }
 
     #[test]

@@ -97,6 +97,11 @@ impl Tracker {
         self.followed.get(mount).is_some_and(|f| !f.is_empty())
     }
 
+    /// Rule 11: still waiting for its second look.
+    pub fn follows(&self, mount: &str, path: &str) -> bool {
+        self.followed.get(mount).is_some_and(|f| f.contains_key(path))
+    }
+
     pub fn history(&self) -> impl Iterator<Item = &Finished> {
         self.history.iter()
     }

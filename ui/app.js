@@ -77,6 +77,7 @@ function cell(i) {
     case 'waiting': return say('clock', 'font-medium text-warn', 'Waiting');
     case 'retrying': return say('warning-circle', 'font-medium text-warn', 'Failed, will retry');
     case 'uploading': return say('cloud-arrow-up', 'font-medium text-accent', s.percent === null ? 'Uploading' : `Uploading ${s.percent}%`);
+    case 'finishing': return say('cloud-arrow-up', 'font-medium text-accent', 'Finishing');
     case 'on_google': return say('cloud-check', 'text-mute', 'On Google');
     case 'nothing': return say('cloud', 'text-mute', 'Nothing waiting');
     case 'checking': return '<span class="text-mute">Checking</span>';
@@ -166,8 +167,9 @@ function statusBox(items) {
   if (one?.is === 'uploading') return box('cloud-arrow-up', 'text-accent', one.percent === null ? 'Uploading' : `Uploading, ${one.percent}%`,
     `Keep the original.${one.left === null ? '' : ` ${time(one.left)[0].toUpperCase()}${time(one.left).slice(1)} left.`}`, one.percent === null ? '' : bar(one.percent, 'mt-2.5 h-1.5'));
   if (one?.is === 'retrying') return box('warning', 'text-warn', `The upload failed ${one.tries === 1 ? 'once' : `${one.tries} times`}`, 'It will be tried again. It’s only on this PC, so keep the original.');
+  if (one?.is === 'finishing') return box('cloud-arrow-up', 'text-accent', 'Finishing', 'SKDrive is making sure it uploaded. Keep the original for a few more seconds.');
   if (one?.is === 'waiting') return box('clock', 'text-warn', 'Waiting to upload', 'It’s only on this PC. Keep the original.');
-  const waiting = states.reduce((n, s) => n + (s.is === 'some' ? s.waiting : ['waiting', 'uploading', 'retrying'].includes(s.is) ? 1 : 0), 0);
+  const waiting = states.reduce((n, s) => n + (s.is === 'some' ? s.waiting : ['waiting', 'uploading', 'finishing', 'retrying'].includes(s.is) ? 1 : 0), 0);
   if (waiting) return box('cloud-arrow-up', 'text-warn', `${plural(waiting, 'file')} not on Google yet`, 'Keep the originals.');
   if (has('unknown').length) return box('question', 'text-mute', 'Upload status unknown', file ? 'SKDrive can’t confirm it uploaded. Keep the original.' : 'SKDrive can’t confirm that everything here uploaded. Keep the originals.');
   if (has('checking').length) return box('clock', 'text-mute', 'Checking', 'This takes a few seconds.');
@@ -322,10 +324,10 @@ const downloads = () => [...opening].filter(([, o]) => o.percent !== null || o.s
 function drawTray() {
   const t = picture.transfers(), down = downloads().length, on = picture.link === 'on', blind = !on || (t.unread > 0 && t.unread === picture.drives.size);
   const busy = t.count + down > 0, [off, why] = on ? ['Can’t check uploads', 'Keep the originals for now'] : linkText();
-  const title = t.uploading.length && down ? 'Uploading and downloading…' : t.uploading.length ? 'Uploading…' : down ? 'Downloading…' : t.count ? 'Waiting to upload…' : blind ? off : 'Idle';
+  const title = t.uploading.length && down ? 'Uploading and downloading…' : t.uploading.length ? 'Uploading…' : down ? 'Downloading…' : t.finishing.length && !t.waiting.length ? 'Finishing…' : t.count ? 'Waiting to upload…' : blind ? off : 'Idle';
   const text = t.count ? `${plural(t.count, 'file')} not on Google yet` : blind ? busy ? off : why : 'No uploads waiting';
   const gaps = blind ? '' : [t.unread && `${plural(t.unread, 'drive')} can’t be checked`, t.unknown.length && `${plural(t.unknown.length, 'file')} unknown`].filter(Boolean).join(', ');
-  const counts = [t.uploading.length && `${t.uploading.length} uploading`, t.waiting.length && `${t.waiting.length} waiting`, down && `${down} downloading`].filter(Boolean).join(', ');
+  const counts = [t.uploading.length && `${t.uploading.length} uploading`, t.finishing.length && `${t.finishing.length} finishing`, t.waiting.length && `${t.waiting.length} waiting`, down && `${down} downloading`].filter(Boolean).join(', ');
   const open = $('transfers').dataset.open === 'true', size = `${open ? 'size-12' : 'size-32 [@media(max-height:620px)]:size-20'} shrink-0 max-[760px]:size-7!`, dull = blind ? 'opacity-50 grayscale' : '';
   const bird = busy ? `<img src="phoenix-busy.svg" alt="" class="${size}">` : `<img src="phoenix-idle-light.svg" alt="" class="${size} ${dull} dark:hidden"><img src="phoenix-idle-dark.svg" alt="" class="${size} ${dull} hidden dark:block">`;
   const quiet = busy ? '' : 'text-mute';
@@ -499,7 +501,7 @@ async function save(items, choose = false) {
 function askDelete(items) {
   const at = place, targets = items.filter(i => !opening.has(keyOf(at.drive, pathOf(i)))).map(i => ({ name: i.name, dir: i.dir, path: pathOf(i), is: stateOf(i).is }));
   if (!targets.length) return;
-  const one = targets.length === 1 && targets[0], waiting = targets.filter(t => ['some', 'waiting', 'uploading', 'retrying'].includes(t.is)), unsure = targets.some(t => ['unknown', 'checking'].includes(t.is));
+  const one = targets.length === 1 && targets[0], waiting = targets.filter(t => ['some', 'waiting', 'uploading', 'finishing', 'retrying'].includes(t.is)), unsure = targets.some(t => ['unknown', 'checking'].includes(t.is));
   const says = [
     `${one ? 'It is' : 'They are'} removed from Google Drive, not only from this PC.${targets.some(t => t.dir) ? ' Everything inside a folder goes with it.' : ''}`,
     waiting.length ? `<strong class="text-warn">${one ? one.dir ? 'Files inside it haven’t' : 'It hasn’t' : 'Some of these haven’t'} finished uploading. This PC may have the only copy, and it can’t be brought back.</strong>`
@@ -707,15 +709,15 @@ function drawTransfers() {
   const say = r => r.down ? r.down.percent === null ? 'Preparing download' : `Downloading ${r.down.percent}%`
     : r.outcome ? `${r.outcome === 'on_google' ? 'On Google' : 'Not confirmed'}, ${day(r.at * 1000)}`
     : r.state.is === 'uploading' ? [r.state.percent === null ? 'Uploading' : `Uploading ${r.state.percent}%`, r.state.left === null || r.state.left === undefined ? '' : `${time(r.state.left)} left`].filter(Boolean).join(', ')
-    : r.state.is === 'retrying' ? `Failed ${r.state.tries === 1 ? 'once' : `${r.state.tries} times`}, will retry` : r.state.is === 'waiting' ? 'Waiting to upload' : 'Unknown';
+    : r.state.is === 'retrying' ? `Failed ${r.state.tries === 1 ? 'once' : `${r.state.tries} times`}, will retry` : r.state.is === 'finishing' ? 'Finishing' : r.state.is === 'waiting' ? 'Waiting to upload' : 'Unknown';
   const row = r => {
-    const k = typeOf({ name: r.path }), moving = r.down || ['uploading', 'waiting', 'retrying'].includes(r.state?.is), where = [label(r.drive), ...r.path.split('/')].join(' / ');
-    return `<li class="flex items-center"><button data-drive="${esc(r.drive)}" data-file="${esc(r.path)}" title="${esc(where)}${r.size ? `, ${size(r.size)}` : ''}" class="flex min-w-0 flex-1 items-center gap-2 rounded-md px-1.5 py-1.5 text-left hover:bg-hover">${icon(k[1], `text-2xl ${k[2]}`, true)}<span class="min-w-0 flex-1"><span class="block truncate font-medium">${esc(base(r.path))}</span>${moving ? bar((r.down || r.state).percent || 0, 'my-1 h-1') : ''}<span class="block text-xs ${r.outcome === 'on_google' || moving ? 'text-mute' : 'text-warn'}">${say(r)}</span></span>${r.outcome === 'on_google' ? icon('cloud-check', 'text-lg text-good', true) : ''}</button>${r.down ? `<button class="rounded-md px-1.5 py-1 text-xs font-medium text-accent hover:bg-hover" data-stop="${esc(r.path)}" data-in="${esc(r.drive)}" aria-label="Stop downloading ${esc(base(r.path))}">Stop</button>` : ''}</li>`;
+    const k = typeOf({ name: r.path }), moving = r.down || ['uploading', 'finishing', 'waiting', 'retrying'].includes(r.state?.is), where = [label(r.drive), ...r.path.split('/')].join(' / ');
+    return `<li class="flex items-center"><button data-drive="${esc(r.drive)}" data-file="${esc(r.path)}" title="${esc(where)}${r.size ? `, ${size(r.size)}` : ''}" class="flex min-w-0 flex-1 items-center gap-2 rounded-md px-1.5 py-1.5 text-left hover:bg-hover">${icon(k[1], `text-2xl ${k[2]}`, true)}<span class="min-w-0 flex-1"><span class="block truncate font-medium">${esc(base(r.path))}</span>${moving ? bar(r.state?.is === 'finishing' ? 100 : (r.down || r.state).percent || 0, 'my-1 h-1') : ''}<span class="block text-xs ${r.outcome === 'on_google' || moving ? 'text-mute' : 'text-warn'}">${say(r)}</span></span>${r.outcome === 'on_google' ? icon('cloud-check', 'text-lg text-good', true) : ''}</button>${r.down ? `<button class="rounded-md px-1.5 py-1 text-xs font-medium text-accent hover:bg-hover" data-stop="${esc(r.path)}" data-in="${esc(r.drive)}" aria-label="Stop downloading ${esc(base(r.path))}">Stop</button>` : ''}</li>`;
   };
   // A long queue is cut short. The heading still counts all of it.
   const group = (title, text, list) => list.length ? `<section class="mb-3"><h2 class="px-1.5 font-semibold">${title} (${list.length.toLocaleString()})</h2>${text ? `<p class="px-1.5 text-xs text-mute">${text}</p>` : ''}<ul class="mt-1">${list.slice(0, 100).map(row).join('')}</ul>${list.length > 100 ? `<p class="px-1.5 py-1 text-xs text-mute">And ${(list.length - 100).toLocaleString()} more</p>` : ''}</section>` : '';
   const done = picture.finished.map(f => ({ drive: f.mount, path: f.path, size: f.size, at: f.at, outcome: f.outcome })), warn = text => `<p class="mb-3 px-1.5 text-xs text-warn">${text}</p>`, on = picture.link === 'on';
-  const ups = on ? [...t.uploading, ...t.waiting, ...t.unknown] : [], unsure = done.filter(f => f.outcome !== 'on_google'), safe = done.filter(f => f.outcome === 'on_google');
+  const ups = on ? [...t.uploading, ...t.finishing, ...t.waiting, ...t.unknown] : [], unsure = done.filter(f => f.outcome !== 'on_google'), safe = done.filter(f => f.outcome === 'on_google');
   const off = { connecting: '<p class="mb-3 px-1.5 text-mute">Checking uploads. This takes a few seconds.</p>', other_version: warn('Restart SKDrive. It was updated while it was open, so it can’t say what has uploaded.'),
     not_running: `${warn('SKDrive’s background program isn’t running, so files show Unknown. Keep the originals until it is back.')}<button data-start class="btn btn-main mb-3 w-full">Turn it on</button>` }[picture.link] || warn('Uploads can’t be checked. Keep the originals. SKDrive is trying again.');
   const lists = group('Current', ups.length ? 'Keep the originals of uploads.' : '', [...downloads(), ...ups])
@@ -727,7 +729,7 @@ function drawTransfers() {
 function drawTransfersView() {
   const m = $('main'), t = picture.transfers();
   const label = id => drives.find(d => d.id === id)?.label || id;
-  const downs = downloads(), say = s => s.is === 'uploading' ? [s.percent === null ? 'Uploading' : `${s.percent}%`, s.left === null || s.left === undefined ? '' : `${time(s.left)} left`].filter(Boolean).join(', ') : s.is === 'retrying' ? `Failed ${s.tries === 1 ? 'once' : `${s.tries} times`}, will retry` : s.is === 'waiting' ? 'Waiting' : 'Unknown';
+  const downs = downloads(), say = s => s.is === 'uploading' ? [s.percent === null ? 'Uploading' : `${s.percent}%`, s.left === null || s.left === undefined ? '' : `${time(s.left)} left`].filter(Boolean).join(', ') : s.is === 'retrying' ? `Failed ${s.tries === 1 ? 'once' : `${s.tries} times`}, will retry` : s.is === 'finishing' ? 'Finishing' : s.is === 'waiting' ? 'Waiting' : 'Unknown';
   const row = r => { const k = typeOf({ name: r.path }); return `<li class="flex items-center gap-2"><button data-drive="${esc(r.drive)}" data-file="${esc(r.path)}" title="Show in its folder" class="flex min-w-0 flex-1 items-center gap-3 rounded-lg px-3 py-2.5 text-left hover:bg-hover">${icon(k[1], `text-3xl ${k[2]}`, true)}<span class="min-w-0 flex-1"><span class="flex items-baseline justify-between gap-4"><span class="truncate font-medium">${esc(base(r.path))}</span><span class="shrink-0 text-mute tabular-nums">${r.down ? r.down.percent === null ? 'Preparing' : `${r.down.percent}%` : r.at ? day(r.at * 1000) : say(r.state)}</span></span>${(r.down || r.state?.is === 'uploading') && (r.down || r.state).percent !== null ? bar((r.down || r.state).percent, 'my-1.5 h-1.5') : ''}<span class="block truncate text-xs text-mute">${esc([label(r.drive), ...r.path.split('/').slice(0, -1)].join(' / '))}${r.size ? `, ${size(r.size)}` : ''}</span></span></button>${r.down ? `<button class="btn" data-stop="${esc(r.path)}" data-in="${esc(r.drive)}" aria-label="Stop downloading ${esc(base(r.path))}">Stop</button>` : ''}</li>`; };
   // A long queue is cut short. The heading still counts all of it.
   const group = (title, text, list) => list.length ? `<section class="mb-7"><h2 class="px-3 text-[15px] font-semibold">${title} (${list.length.toLocaleString()})</h2><p class="mb-1.5 px-3 text-mute">${text}</p><ul>${list.slice(0, 100).map(row).join('')}</ul>${list.length > 100 ? `<p class="px-3 py-2 text-mute">And ${(list.length - 100).toLocaleString()} more</p>` : ''}</section>` : '';
@@ -740,7 +742,8 @@ function drawTransfersView() {
   else if (picture.link !== 'on') html = note('cloud-slash', 'Uploads can’t be checked', 'Keep the originals. SKDrive is trying again.');
   else {
     const all = moving + (t.unread ? `<p class="mb-6 flex gap-2.5 px-3 text-warn">${icon('warning', 'mt-px text-lg', true)}${plural(t.unread, 'drive')} can’t be checked, so uploads to ${t.unread === 1 ? 'it' : 'them'} are missing here. Keep the originals.</p>` : '')
-      + group('Uploading', 'Keep the originals until these finish.', t.uploading) + group('Waiting', 'Only on this PC so far. Keep the originals.', t.waiting)
+      + group('Uploading', 'Keep the originals until these finish.', t.uploading)
+      + group('Finishing', 'SKDrive is making sure these uploaded. Keep the originals for a few more seconds.', t.finishing) + group('Waiting', 'Only on this PC so far. Keep the originals.', t.waiting)
       + group('Unknown', 'SKDrive can’t read what happened to these. Keep the originals.', t.unknown)
       + group('Not confirmed', 'Renamed, deleted or cleared before SKDrive saw them finish. Keep the originals.', done.filter(f => f.outcome !== 'on_google'))
       + group('On Google', 'It was safe to delete the originals once these finished.', done.filter(f => f.outcome === 'on_google'));

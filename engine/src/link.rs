@@ -29,7 +29,7 @@ use std::{
 };
 
 /// Raise this when a message changes in a way an older window would misread (rule 3).
-pub const VERSION: u32 = 2;
+pub const VERSION: u32 = 3;
 /// Rule 1.
 pub const SILENCE: Duration = Duration::from_secs(10);
 /// Rule 4: how many messages a window may be behind.
@@ -360,7 +360,7 @@ mod tests {
             ("{\"type\":\"hello\",\"version\":999}\n", Lost::OtherVersion),
             ("{\"type\":\"checked\",\"read\":[],\"unread\":[]}\n", Lost::Silent),
             ("nonsense\n", Lost::Silent),
-            ("{\"type\":\"hello\",\"version\":2}\n{\"type\":\"new\"}\n", Lost::Silent),
+            ("{\"type\":\"hello\",\"version\":3}\n{\"type\":\"new\"}\n", Lost::Silent),
         ] {
             let d = tempfile::tempdir().unwrap();
             let at = d.path().join("s");

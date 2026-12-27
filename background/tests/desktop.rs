@@ -342,7 +342,7 @@ fn the_window_is_told_through_a_kill_and_beside_a_stuck_window() {
     w.start();
     let _stuck = until("the link", 5, || UnixStream::connect(&socket).ok());
     let begun = Instant::now();
-    until("the states again", 8, || (in_state(&told, State::Waiting) + in_state(&told, State::OnGoogle) == FILES).then_some(()));
+    until("the states again", 8, || ([State::Waiting, State::Finishing, State::OnGoogle].map(|s| in_state(&told, s)).iter().sum::<usize>() == FILES).then_some(()));
 
     w.wait_for(DONE, 60);
     until("the window to hear the end", 5, || (in_state(&told, State::OnGoogle) == FILES).then_some(()));
