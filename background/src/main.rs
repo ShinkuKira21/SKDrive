@@ -15,9 +15,10 @@ use signal_hook::{consts::SIGTERM, iterator::Signals};
 use skdrive_engine::{
     ask,
     engine::Engine,
+    here::Checker,
     keep::{self, Keeper, Note},
     link::{socket_in, Server},
-    mounts::{discover, is_connected, Folders, Found},
+    mounts::{discover, is_connected, Folders, Found, Mount},
     progress,
 };
 use std::{
@@ -113,6 +114,8 @@ struct App {
     last_text: Option<Text>,
     /// Tells SKDrive's window what was seen. Notifications don't depend on it.
     link: Option<Server>,
+    /// Whether finished files are still in their drives.
+    checker: Checker,
     keeper: Arc<Keeper>,
     log: Log,
 }
@@ -152,7 +155,9 @@ impl App {
             drives.retain(|id, _| self.found.mounts.iter().any(|m| m.id == *id));
             link.show_kept(place, drives);
             let look = seen.iter().map(|(id, s)| (*id, s.as_ref().map(|(files, live)| (files, live.clone()))));
-            link.show(look.collect(), self.engine.history());
+            let read = |m: &&Mount| seen.iter().any(|(id, s)| *id == m.id && s.is_some());
+            let connected: Vec<_> = self.found.mounts.iter().filter(read).map(|m| (m.id.as_str(), m.path.as_path())).collect();
+            link.show(look.collect(), self.checker.check(&connected, self.engine.history()));
         }
     }
 
@@ -282,6 +287,7 @@ fn run() -> Result<(), Box<dyn Error>> {
         trouble: HashMap::new(),
         last_text: None,
         link: None,
+        checker: Checker::default(),
         keeper: keeper.clone(),
         log: Log::default(),
     };

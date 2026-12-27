@@ -60,7 +60,7 @@ impl Engine {
         Ok(Update { files, finished })
     }
 
-    /// The last 200 files that finished, newest first.
+    /// What finished lately, newest first, with each path once.
     pub fn history(&self) -> impl Iterator<Item = &Finished> {
         self.tracker.history()
     }

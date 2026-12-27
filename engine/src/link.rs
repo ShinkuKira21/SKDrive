@@ -4,9 +4,9 @@
 //! Rule numbers here refer to docs/feats/upload-status/design-window-link.md.
 use crate::{
     buffer::Scan,
+    here::Past,
     keep::{DriveView, Place},
     progress::Progress,
-    tracker::Finished,
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -29,7 +29,7 @@ use std::{
 };
 
 /// Raise this when a message changes in a way an older window would misread (rule 3).
-pub const VERSION: u32 = 3;
+pub const VERSION: u32 = 4;
 /// Rule 1.
 pub const SILENCE: Duration = Duration::from_secs(10);
 /// Rule 4: how many messages a window may be behind.
@@ -53,7 +53,7 @@ pub enum Message {
     /// The kept folder, and the policy for new files.
     Place { place: Place },
     /// Newest first.
-    Finished { files: Vec<Finished> },
+    Finished { files: Vec<Past> },
     /// Sent after every scan. A drive in neither list is no longer watched.
     Checked { read: Vec<String>, unread: Vec<String> },
 }
@@ -149,7 +149,7 @@ impl Server {
     }
 
     /// Call this after every scan, about every 3 seconds.
-    pub fn show<'f>(&self, look: Look, finished: impl Iterator<Item = &'f Finished>) {
+    pub fn show(&self, look: Look, finished: Vec<Past>) {
         let mut s = lock(&self.shared);
         let watched = |key: &str| key == "finished" || key == "place" || look.iter().any(|(id, _)| key[2..] == **id);
         s.current.retain(|key, _| watched(key));
@@ -165,7 +165,7 @@ impl Server {
                 None => unread.push(drive),
             }
         }
-        s.update("finished".into(), &Message::Finished { files: finished.cloned().collect() });
+        s.update("finished".into(), &Message::Finished { files: finished });
         s.send(&encode(&Message::Checked { read, unread }));
     }
 }
@@ -263,7 +263,8 @@ mod tests {
     use super::*;
     use crate::{
         buffer::{Entry, State},
-        tracker::Outcome,
+        here::Here,
+        tracker::{Finished, Outcome},
     };
     use std::sync::mpsc::{channel, Receiver};
 
@@ -298,16 +299,16 @@ mod tests {
         let (_d, at, s) = setup();
         let (waiting, done) = (files(2, State::Waiting), files(2, State::OnGoogle));
         let live = Live::from([("Folder/File ü 0".into(), Progress::Uploading { percent: Some(40), sent: 2, speed: None, seconds_left: None })]);
-        s.show(vec![("p", Some((&waiting, live.clone())))], [].iter());
+        s.show(vec![("p", Some((&waiting, live.clone())))], vec![]);
         let w = window(&at);
         assert_eq!(next(&w), Ok(Message::Files { drive: "p".into(), files: waiting.clone() }));
         assert_eq!(next(&w), Ok(Message::Progress { drive: "p".into(), files: live.clone() }));
         assert_eq!(next(&w), Ok(Message::Finished { files: vec![] }));
         // The scan before it connected is not reported as a new one.
-        s.show(vec![("p", Some((&waiting, live)))], [].iter());
+        s.show(vec![("p", Some((&waiting, live)))], vec![]);
         assert_eq!(next(&w), checked(&["p"], &[]));
-        let f = Finished { mount: "p".into(), path: "x".into(), size: 5, outcome: Outcome::OnGoogle, at: 1 };
-        s.show(vec![("p", Some((&done, Live::new())))], [f.clone()].iter());
+        let f = Past { file: Finished { mount: "p".into(), path: "x".into(), size: 5, outcome: Outcome::OnGoogle, at: 1 }, here: Here::Yes };
+        s.show(vec![("p", Some((&done, Live::new())))], vec![f.clone()]);
         assert_eq!(next(&w), Ok(Message::Files { drive: "p".into(), files: done }));
         assert_eq!(next(&w), Ok(Message::Progress { drive: "p".into(), files: Live::new() }));
         assert_eq!(next(&w), Ok(Message::Finished { files: vec![f] }));
@@ -322,7 +323,7 @@ mod tests {
             thread::sleep(Duration::from_millis(5));
         }
         let one = files(1, State::OnGoogle);
-        s.show(vec![("good", Some((&one, Live::new()))), ("bad", None)], [].iter());
+        s.show(vec![("good", Some((&one, Live::new()))), ("bad", None)], vec![]);
         assert!(matches!(next(&w), Ok(Message::Files { drive, .. }) if drive == "good"));
         next(&w).unwrap();
         next(&w).unwrap();
@@ -332,8 +333,8 @@ mod tests {
     #[test]
     fn a_drive_that_is_gone_is_not_told_to_new_windows() {
         let (_d, _at, s) = setup();
-        s.show(vec![("old", Some((&files(1, State::OnGoogle), Live::new())))], [].iter());
-        s.show(vec![], [].iter());
+        s.show(vec![("old", Some((&files(1, State::OnGoogle), Live::new())))], vec![]);
+        s.show(vec![], vec![]);
         assert_eq!(lock(&s.shared).current.keys().collect::<Vec<_>>(), ["finished"]);
     }
 
@@ -360,7 +361,7 @@ mod tests {
             ("{\"type\":\"hello\",\"version\":999}\n", Lost::OtherVersion),
             ("{\"type\":\"checked\",\"read\":[],\"unread\":[]}\n", Lost::Silent),
             ("nonsense\n", Lost::Silent),
-            ("{\"type\":\"hello\",\"version\":3}\n{\"type\":\"new\"}\n", Lost::Silent),
+            ("{\"type\":\"hello\",\"version\":4}\n{\"type\":\"new\"}\n", Lost::Silent),
         ] {
             let d = tempfile::tempdir().unwrap();
             let at = d.path().join("s");
@@ -387,7 +388,7 @@ mod tests {
             assert!(begun.elapsed() < Duration::from_secs(10), "it was never dropped");
             for f in &big {
                 let one = Instant::now();
-                s.show(vec![("p", Some((f, Live::new())))], [].iter());
+                s.show(vec![("p", Some((f, Live::new())))], vec![]);
                 assert!(one.elapsed() < Duration::from_millis(500), "{:?}", one.elapsed());
             }
             thread::sleep(Duration::from_millis(200));
@@ -405,7 +406,7 @@ mod tests {
         std::mem::forget(s); // killed, so its socket file stays
         let s = Server::open(&at).unwrap();
         let w = window(&at);
-        s.show(vec![], [].iter());
+        s.show(vec![], vec![]);
         assert!(next(&w).is_ok());
     }
 }

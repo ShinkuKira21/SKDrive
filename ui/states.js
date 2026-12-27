@@ -107,6 +107,18 @@ export class Picture {
     return { ...all, ...f, is: f.is === 'kept' ? 'done' : f.is === 'later' ? waiting ? 'after_upload' : 'soon' : f.is };
   }
 
+  /**
+   * What finished lately, newest first. Only a file still in its drive is `on_google`; the others are `unconfirmed`,
+   * `gone` or `unchecked`. An earlier upload says nothing about a version still on its way, so that is left out.
+   */
+  past() {
+    const busy = f => { const up = this.drives.get(f.mount); return up && up.read !== false && Object.hasOwn(up.files, f.path) && up.files[f.path].state !== 'on_google'; };
+    return this.finished.filter(f => !busy(f)).map(f => ({
+      drive: f.mount, path: f.path, size: f.size, at: f.at,
+      outcome: f.outcome !== 'on_google' ? 'unconfirmed' : f.here === 'yes' ? 'on_google' : f.here === 'gone' ? 'gone' : 'unchecked',
+    }));
+  }
+
   /** Everything that isn't finished, for Transfers. `unread` counts drives that can't be checked. */
   transfers() {
     const uploading = [], finishing = [], waiting = [], unknown = [];

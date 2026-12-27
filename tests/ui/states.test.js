@@ -67,6 +67,13 @@ test('rule 2: one unread drive does not hide another', () => {
   assert.equal(p.transfers().unread, 1);
 });
 
+test('only a finished file still in its drive is called on Google, and one uploading again is left out', () => {
+  const p = setup({ a: f('waiting'), b: f('on_google') });
+  const done = (path, here, outcome = 'on_google') => ({ mount: 'g', path, size: 5, at: 7, outcome, here });
+  p.apply({ type: 'finished', files: [done('a', 'yes'), done('b', 'yes'), done('c', 'gone'), done('d', 'unchecked'), done('e'), done('f', 'yes', 'unconfirmed')] }, 3);
+  assert.deepEqual(p.past().map(f => [f.path, f.outcome]), [['b', 'on_google'], ['c', 'gone'], ['d', 'unchecked'], ['e', 'unchecked'], ['f', 'unconfirmed']]);
+});
+
 test('nothing is said before the first scan is reported', () => {
   const p = new Picture();
   assert.equal(p.file('g', 'a', 0).is, 'checking');

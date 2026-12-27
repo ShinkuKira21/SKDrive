@@ -4,6 +4,7 @@
 use skdrive_engine::{
     ask::{self, Answer, Question},
     buffer::State,
+    here::Here,
     keep::Doing,
     link::{follow, socket_in, Lost, Message},
     policy::Policy,
@@ -279,6 +280,36 @@ fn finished_while_closed_and_deleted_before_upload() {
         "1 file is on Google. 1 was renamed, deleted or can't be confirmed, so keep its original."
     );
     assert_eq!(w.count(DONE), 0);
+}
+
+#[test]
+#[ignore = "needs rclone, FUSE and dbus-daemon"]
+fn a_finished_file_is_listed_once_and_loses_its_tick_when_it_goes() {
+    let mut w = World::new("4s");
+    w.start();
+    let told = window(&w);
+    let listed = || {
+        told.lock().unwrap().iter().rev().find_map(|(_, m)| match m {
+            Ok(Message::Finished { files }) => Some(files.iter().map(|p| (p.file.path.clone(), p.file.size, p.here)).collect::<Vec<_>>()),
+            _ => None,
+        })
+    };
+    fs::create_dir(w.file("sub")).unwrap();
+    for size in [1000, 2000] {
+        fs::write(w.file("sub/a.bin"), vec![1; size]).unwrap();
+        let one = vec![("sub/a.bin".to_string(), size as u64, Here::Yes)];
+        until("it to be listed once", 25, || (listed()? == one).then_some(()));
+    }
+    // A new start looks straight away, instead of within a minute.
+    w.app = None;
+    fs::remove_dir_all(w.file("sub")).unwrap();
+    w.start();
+    until("its tick to go", 15, || (listed()? == [("sub/a.bin".to_string(), 2000, Here::Gone)]).then_some(()));
+
+    // Without the mount, its empty folder isn't mistaken for a drive with nothing in it.
+    w.rclone = None;
+    let _ = Command::new("fusermount3").arg("-uzq").arg(w.dir.path().join("mnt")).status();
+    until("nothing to be claimed", 15, || (listed()?[0].2 == Here::Unchecked).then_some(()));
 }
 
 #[test]

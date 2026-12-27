@@ -3,9 +3,10 @@
 //! Rule numbers refer to docs/feats/upload-status/design-window-link.md.
 use skdrive_engine::{
     buffer::{Scan, State},
+    here::{Here, Past},
     link::{Live, Lost, Message},
     progress::Progress,
-    tracker::{Finished, Outcome},
+    tracker::Outcome,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -21,11 +22,15 @@ pub enum Is {
     Unknown,
     /// Seconds since 1970.
     OnGoogle(u64),
+    /// Uploaded, but it can't be seen in the drive now, or hasn't been looked for.
+    NotChecked(u64),
+    Gone,
     NotConfirmed(u64),
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Row {
+    pub drive: String,
     pub path: String,
     pub is: Is,
 }
@@ -51,7 +56,7 @@ pub struct Picture {
     checked: bool,
     drives: BTreeMap<String, (Scan, Live)>,
     unread: BTreeSet<String>,
-    finished: Vec<Finished>,
+    finished: Vec<Past>,
 }
 
 impl Picture {
@@ -90,17 +95,20 @@ impl Picture {
                     (_, Some(Progress::Retrying { tries })) => (&mut waiting, Is::Retrying(*tries)),
                     _ => (&mut waiting, Is::Waiting),
                 };
-                to.push(Row { path: path.clone(), is });
+                to.push(Row { drive: id.clone(), path: path.clone(), is });
             }
         }
         let count = uploading.len() + finishing.len() + waiting.len();
         let (top, tone) = self.top(count, unknown.len());
         // An earlier version being on Google says nothing about the one still waiting.
-        let finished = self.finished.iter().filter(|f| !busy.contains(&(f.mount.as_str(), f.path.as_str()))).map(|f| Row {
+        let finished = self.finished.iter().filter(|p| !busy.contains(&(p.file.mount.as_str(), p.file.path.as_str()))).map(|Past { file: f, here }| Row {
+            drive: f.mount.clone(),
             path: f.path.clone(),
-            is: match f.outcome {
-                Outcome::OnGoogle => Is::OnGoogle(f.at),
-                Outcome::Unconfirmed => Is::NotConfirmed(f.at),
+            is: match (f.outcome, here) {
+                (Outcome::Unconfirmed, _) => Is::NotConfirmed(f.at),
+                (Outcome::OnGoogle, Here::Yes) => Is::OnGoogle(f.at),
+                (Outcome::OnGoogle, Here::Gone) => Is::Gone,
+                (Outcome::OnGoogle, Here::Unchecked) => Is::NotChecked(f.at),
             },
         });
         let mut rows: Vec<Row> = uploading.into_iter().chain(finishing).chain(waiting).chain(unknown).chain(finished).collect();
@@ -144,7 +152,15 @@ pub fn words(is: &Is, when: impl Fn(u64) -> String) -> String {
         Is::Unknown => "Unknown".into(),
         Is::OnGoogle(at) => format!("On Google, {}", when(*at)),
         Is::NotConfirmed(at) => format!("Not confirmed, {}", when(*at)),
+        Is::NotChecked(at) => format!("Uploaded {}, not checked since", when(*at)),
+        Is::Gone => "No longer in the drive".into(),
     }
+}
+
+/// Where a file is: files in different folders often have the same name.
+pub fn place(drive: &str, path: &str) -> String {
+    let folders = path.rsplit_once('/').map_or("", |(folders, _)| folders);
+    std::iter::once(drive).chain(folders.split('/').filter(|f| !f.is_empty())).collect::<Vec<_>>().join(" / ")
 }
 
 /// The same words as `time` in ui/states.js.
@@ -161,7 +177,7 @@ fn time(s: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use skdrive_engine::buffer::Entry;
+    use skdrive_engine::{buffer::Entry, tracker::Finished};
 
     fn files(drive: &str, of: &[(&str, State)]) -> Message {
         let files = of.iter().map(|(p, s)| (p.to_string(), Entry { size: 5, state: *s, modified: String::new() })).collect();
@@ -171,8 +187,8 @@ mod tests {
         let own = |a: &[&str]| a.iter().map(|s| s.to_string()).collect();
         Message::Checked { read: own(read), unread: own(unread) }
     }
-    fn done(path: &str, outcome: Outcome) -> Finished {
-        Finished { mount: "p".into(), path: path.into(), size: 5, outcome, at: 7 }
+    fn done(path: &str, outcome: Outcome) -> Past {
+        Past { file: Finished { mount: "p".into(), path: path.into(), size: 5, outcome, at: 7 }, here: Here::Yes }
     }
     fn paths(s: &Shown) -> Vec<&str> {
         s.rows.iter().map(|r| r.path.as_str()).collect()
@@ -208,6 +224,26 @@ mod tests {
         assert_eq!(s.top, "3 files not on Google yet");
         let said: Vec<_> = s.rows.iter().map(|r| words(&r.is, |at| at.to_string())).collect();
         assert_eq!(said, ["Uploading 40%, a few seconds left", "Waiting to upload", "Failed 2 times, will retry", "Unknown", "On Google, 7", "Not confirmed, 7"]);
+    }
+
+    #[test]
+    fn only_a_file_still_in_its_drive_is_called_on_google() {
+        let mut p = Picture::default();
+        let said = |outcome, here| Past { here, ..done("a", outcome) };
+        for (outcome, here, expected) in [
+            (Outcome::OnGoogle, Here::Yes, "On Google, 7"),
+            (Outcome::OnGoogle, Here::Gone, "No longer in the drive"),
+            (Outcome::OnGoogle, Here::Unchecked, "Uploaded 7, not checked since"),
+            (Outcome::Unconfirmed, Here::Yes, "Not confirmed, 7"),
+        ] {
+            p.apply(Message::Finished { files: vec![said(outcome, here)] });
+            assert_eq!(words(&p.shown().rows[0].is, |at| at.to_string()), expected);
+        }
+    }
+
+    #[test]
+    fn a_row_says_which_folder_its_file_is_in() {
+        assert_eq!([place("Personal", "a.txt"), place("Personal", "x/y/a.txt")], ["Personal", "Personal / x / y"]);
     }
 
     #[test]

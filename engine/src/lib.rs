@@ -3,11 +3,12 @@
 //!
 //! `keep` holds the storage choices. It alone keeps, refreshes, sends and clears copies.
 //!
-//! Rule numbers in this crate refer to docs/feats/upload-status/design-engine.md, except in `progress`, `link` and `keep`.
+//! Rule numbers in this crate refer to docs/feats/upload-status/design-engine.md, except in `progress`, `link`, `here` and `keep`.
 pub mod ask;
 pub mod buffer;
 pub mod engine;
 pub mod google;
+pub mod here;
 pub mod keep;
 pub mod link;
 pub mod mounts;

@@ -4,6 +4,7 @@
 use skdrive_engine::{
     ask,
     engine::Engine,
+    here::Checker,
     keep::{choices_in, Keeper},
     link::{socket_in, Server},
     mounts::{discover, is_connected, Folders},
@@ -16,6 +17,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let folders = Folders::from_env();
     let units = Path::new(&folders.home).join(".config/systemd/user");
     let (mut engine, _) = Engine::open(state.into())?;
+    let mut checker = Checker::default();
     let link = Server::open(&socket_in(Path::new(&folders.runtime)))?;
     std::fs::create_dir_all(folders.state())?;
     let keeper = Arc::new(Keeper::open(choices_in(&folders.state()))?.0);
@@ -36,7 +38,8 @@ fn main() -> Result<(), Box<dyn Error>> {
             let live = |u: &skdrive_engine::engine::Update| m.socket.as_deref().map(|s| progress::of(&u.files, s)).unwrap_or_default();
             (m.id.as_str(), u.as_ref().map(|u| (&u.files, live(u))))
         });
-        link.show(look.collect(), engine.history());
+        let connected: Vec<_> = seen.iter().filter(|(_, u)| u.is_some()).map(|(m, _)| (m.id.as_str(), m.path.as_path())).collect();
+        link.show(look.collect(), checker.check(&connected, engine.history()));
         thread::sleep(Duration::from_secs(3));
     }
 }
