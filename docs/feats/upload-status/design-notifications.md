@@ -107,6 +107,8 @@ Asked for by the maintainer on 26 December 2026, like OneDrive's on Windows. Unt
 - It says the same as the window's Transfers list, from the same [link](design-window-link.md), and changes while it is open.
 - Until the first check arrives, up to 3 seconds, the top says **Checking**. It never says that nothing is waiting before then.
   Files already known are listed straight away.
+- Each row has the file's name, its drive and folder, and its state. A finished file has a tick only while it is
+  [still in the drive](design-window-link.md#finished-files).
 - It lists at most 30 files, and says how many more there are.
 - `skdrive-menu` draws it, so it runs only while it is open, and closes in the same ways as the menu. Another click on
   the icon closes it too. If it can't be shown, the click opens the window instead.

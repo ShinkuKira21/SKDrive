@@ -23,7 +23,7 @@ has no upload record.
 | Hello | On connecting | The version of the link |
 | Files | On connecting, and when they change | Everything in one drive's buffer: path, size and state |
 | Progress | While something is uploading | Percentage, speed, time left and failed tries, for each file that has them |
-| Finished | On connecting, and when one finishes | The last 200 files, and whether each is on Google or not confirmed |
+| Finished | On connecting, and when something in it changes | The last 200 files, each once with its newest result: on Google or not confirmed, and [whether it is still in the drive](#finished-files) |
 | Checked | After every scan, about every 3 seconds | Which drives were read, and which couldn't be |
 | Kept | When one changes | One drive's storage choices, and what is happening to its kept copies. See [Keep choices](../keep-choices/design-keep-choices.md) |
 | Place | When it changes | The kept folder, and the policy for new files |
@@ -50,6 +50,29 @@ reads. Without the link folders still open, and only the upload states are missi
 The engine waits for a second look before it calls an upload finished (its [rule 3](design-engine.md#rules)). For those few seconds
 the file is **Finishing**: it stays in Transfers and in the top bar panel, below the files uploading, and still counts as
 not on Google yet. The upload column says Finishing too, never On Google. Added on 27 December 2026, with version 3 of the link.
+
+## Finished files
+
+A finished upload stays in the list, but the file can be deleted, moved or renamed afterwards. A tick beside it would then say
+that an original is safe to delete when it may be the only copy. So the background program looks in the mounted drive for each
+finished file, and the list says what it found:
+
+| Found | Shown | Tick |
+| --- | --- | --- |
+| The file is there | On Google, and when it finished | Yes |
+| The drive says there is no such file | No longer in the drive | No |
+| Not looked at yet, an error, no answer, or the drive isn't connected | Uploaded, and when, not checked since | No |
+
+- A new entry is looked for straight away, and all of them again every minute. So a tick can be up to a minute out of date, or
+  longer for a file deleted from another device, because rclone remembers a folder's contents for 5 minutes by default.
+- An answer older than 3 minutes is not believed.
+- Looking can hang when a drive has trouble. Each drive has its own thread for it, so scans, notifications and the other drives
+  carry on.
+- It only looks at names. It never opens or downloads a file.
+- A path uploaded several times is listed once, with its newest result. An older "On Google" says nothing about a newer version.
+- Each row names the file's drive and folder, because files in different folders often have the same name.
+
+Asked for by the maintainer on 27 December 2026, with version 4 of the link.
 
 ## Files with no upload record
 
