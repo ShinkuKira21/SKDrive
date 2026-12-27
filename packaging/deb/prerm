@@ -1,0 +1,14 @@
+#!/bin/sh
+set -e
+[ "$1" = remove ] && [ -d /run/systemd/system ] || exit 0
+cd /
+app=io.github.shinkukira21.SKDrive
+loginctl list-users --no-legend 2>/dev/null | while read -r uid name _; do
+    [ "$uid" -ge 1000 ] && [ -S "/run/user/$uid/bus" ] || continue
+    as() { runuser -u "$name" -- env XDG_RUNTIME_DIR="/run/user/$uid" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" "$@" </dev/null >/dev/null 2>&1; }
+    # A window that is busy with a file stays open until it is closed.
+    if as busctl --user status "$app"; then as busctl --user call "$app" /io/github/shinkukira21/SKDrive "$app" Quit || true; fi
+    # Still turned on, so installing it again brings it back.
+    as systemctl --user stop skdrive-background.service || true
+done
+exit 0

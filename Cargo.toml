@@ -2,6 +2,10 @@
 members = ["engine", "background", "src-tauri"]
 resolver = "2"
 
+# deploy.sh releases this version.
+[workspace.package]
+version = "0.1.0"
+
 [profile.release]
 strip = true
 lto = "thin"

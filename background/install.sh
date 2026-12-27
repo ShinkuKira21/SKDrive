@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds SKDrive's background program and starts it now and at every sign-in, for this user only.
+# Installs SKDrive's background program, building it if needed, and starts it now and at every sign-in, for this user only.
 # `install.sh --remove` undoes it. The record of earlier uploads is kept.
 set -eu
 unit=skdrive-background.service
@@ -17,15 +17,20 @@ if [ "${1:-}" = --remove ]; then
 fi
 
 cd "$(dirname "$0")"
-cargo build --release --locked --target-dir ../target
+# A release has the programs already built.
+built=../bin
+if [ ! -d "$built" ]; then
+    cargo build --release --locked --target-dir ../target
+    built=../target/release
+fi
 mkdir -p "$(dirname "$bin")" "$units"
 # Installed before and turned off: an update must not turn it back on.
 off=no
 if [ "$(systemctl --user is-enabled "$unit" 2>/dev/null || true)" = disabled ]; then off=yes; fi
 # Replaced in one step, so an update works while the old one is running.
-install -m 755 ../target/release/skdrive-background "$bin.new"
+install -m 755 "$built/skdrive-background" "$bin.new"
 mv "$bin.new" "$bin"
-install -m 755 ../target/release/skdrive-menu "$menu.new"
+install -m 755 "$built/skdrive-menu" "$menu.new"
 mv "$menu.new" "$menu"
 install -m 644 "$unit" "$units/$unit"
 # Xfce and some others never start the unit by themselves. This does nothing if it was turned off.

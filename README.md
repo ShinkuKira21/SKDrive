@@ -63,27 +63,26 @@ Next on the [roadmap](docs/roadmaps/roadmap.md): a queue for moves and renames.
 
 ## Try it
 
-There is no ready-made package yet, so you build SKDrive yourself. These steps were tested on Debian 13 and
-Fedora 45.
+### 1. Install SKDrive
 
-### 1. Install what it needs
+Download it from the [latest release](https://github.com/ShinkuKira21/SKDrive/releases/latest). It is for 64-bit Intel
+and AMD PCs.
 
-**Fedora 45**
+- **Debian 12 and later, Ubuntu 24.04 and later:** get the `.deb`, then run this in the folder it is in:
 
-```bash
-sudo dnf install git cargo webkit2gtk4.1-devel rclone
-```
+  ```bash
+  sudo apt install ./skdrive_*_amd64.deb
+  ```
 
-**Debian 13**
+- **Fedora, Arch and others:** get the `.tar.gz` or the `.zip`, unpack it, then run this in the unpacked folder. It
+  installs for you only:
 
-```bash
-sudo apt install build-essential git curl pkg-config libwebkit2gtk-4.1-dev rclone fuse3
-```
+  ```bash
+  sh install.sh
+  ```
 
-Debian's own Rust is too old, so also install the current one from [rustup.rs](https://rustup.rs), then open a
-new terminal.
-
-**Other systems** need a current Rust, the WebKitGTK 4.1 development files and [rclone](https://rclone.org).
+This installs the window, and the background program that tracks uploads and sends the notifications. You can also
+[build it yourself](#build-it-yourself).
 
 ### 2. Mount Google Drive
 
@@ -92,8 +91,23 @@ must have `--cache-dir` and `--vfs-cache-mode full`. Otherwise SKDrive can't fol
 under **Drives SKDrive can't use**. The command must name the Google Drive remote itself: with an `alias` of
 it, every file says Unknown.
 
-If you don't, first [connect rclone to Google Drive](https://rclone.org/drive/), and call the remote `gdrive`.
-Then make the folder for your drive:
+If you don't, connect rclone to Google Drive first:
+
+1. Install rclone from your system's packages, or from [rclone.org](https://rclone.org/downloads/).
+2. [Make your own Google client ID](https://rclone.org/drive/#making-your-own-client-id). It is free. rclone's shared one
+   is being retired during 2026, so new drives need their own. Don't skip the step that publishes the app.
+3. Start rclone's questions:
+
+   ```bash
+   rclone config
+   ```
+
+   Choose **New remote**, name it `gdrive`, and pick **Google Drive** as the storage. Paste in your client ID and secret,
+   and choose full access. Leave the rest as it is. Your browser then opens, so you can sign in to Google.
+
+Never share `rclone.conf`, the file where rclone keeps this. It gives access to your drive.
+
+Next, make the folder for your drive:
 
 ```bash
 mkdir -p ~/GoogleDrive ~/.config/systemd/user
@@ -127,28 +141,6 @@ systemctl --user enable --now gdrive-personal.service
 If you add `--vfs-write-back`, keep it at 5 seconds or longer. With less, small new files can upload before
 SKDrive notices them, and then they aren't kept on this PC.
 
-### 3. Install SKDrive
-
-```bash
-git clone https://github.com/ShinkuKira21/SKDrive.git
-cd SKDrive
-```
-
-The background program tracks uploads and sends the notifications:
-
-```bash
-background/install.sh
-```
-
-The window goes in your app menu:
-
-```bash
-src-tauri/install.sh
-```
-
-Both install for your user only. Without the background program the window still browses, but every file says
-Unknown and new files aren't kept.
-
 ### Optional extras
 
 - **The top bar icon on GNOME** needs an extension. Install it, sign out and in again, then turn on
@@ -167,16 +159,53 @@ Unknown and new files aren't kept.
 
 ### Remove it
 
-```bash
-background/install.sh --remove
-```
+If you installed the `.deb`:
 
 ```bash
-src-tauri/install.sh --remove
+sudo apt remove skdrive
+```
+
+Otherwise, in the unpacked folder:
+
+```bash
+sh install.sh --remove
 ```
 
 This also closes the window. Your drives, the files in `SKDrive Kept` and SKDrive's records in
 `~/.local/state/skdrive` stay.
+
+### Build it yourself
+
+Tested on Debian 13 and Fedora 45. First install what it needs.
+
+**Fedora 45**
+
+```bash
+sudo dnf install git cargo webkit2gtk4.1-devel rclone
+```
+
+**Debian 13**
+
+```bash
+sudo apt install build-essential git curl pkg-config libwebkit2gtk-4.1-dev rclone fuse3
+```
+
+Debian's own Rust is too old, so also install the current one from [rustup.rs](https://rustup.rs), then open a
+new terminal.
+
+**Other systems** need a current Rust, the WebKitGTK 4.1 development files and [rclone](https://rclone.org).
+
+Then get the source, and install the background program and the window for your user only:
+
+```bash
+git clone https://github.com/ShinkuKira21/SKDrive.git
+cd SKDrive
+background/install.sh
+src-tauri/install.sh
+```
+
+Each has `--remove` to undo it. Without the background program the window still browses, but every file says Unknown
+and new files aren't kept.
 
 ## Working on SKDrive
 
