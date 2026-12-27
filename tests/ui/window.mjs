@@ -27,11 +27,11 @@ put('Documents/Notes.txt', 900); put('Documents/Letter & <b>bold.odt', 40e3); pu
 put('Report 2.pdf', 1.8e6); put('Report 10.pdf', 9e5); put('Budget.ods', 2e5); put('Film.mp4', 16e6); mkdirSync(at('remote/Empty folder'));
 mkdirSync(at('remote/Large folder')); for (let i = 1; i <= 10000; i++) writeFileSync(at('remote/Large folder', `Photo ${String(i).padStart(5, '0')}.jpg`), '');
 writeFileSync(at('conf'), '[t]\ntype = local\n');
-const mount = `"${at('Demo Drive')}" --cache-dir ${at('cache')} --config ${at('conf')}`;
+const mount = `"${at('Demo Drive')}" --cache-dir ${at('cache')} --vfs-cache-mode full --config ${at('conf')}`;
 // Stands in for losing the internet: asking Google fails while a file called `offline` is there.
 writeFileSync(at('bin/rclone'), `#!/bin/sh\necho "$*" >> ${at('asked')}\n[ -e ${at('offline')} ] && { echo 'no such host' >&2; exit 1; }\n[ -e ${at('slow')} ] && sleep 2\nexec /usr/bin/rclone "$@"\n`, { mode: 0o755 });
 writeFileSync(join(units, 'gdrive-demo.service'), `[Service]\nExecStart=${part === 'google' ? at('bin/rclone') : '/usr/bin/rclone'} mount t:${at('remote')} ${mount}${part === 'google' ? ' --exclude /Hidden/**' : ''}\n`);
-writeFileSync(join(units, 'gdrive-other.service'), `[Service]\nExecStart=/usr/bin/rclone mount t:${at('remote')} ${at('nowhere')} --cache-dir ${at('cache2')}\n`);
+writeFileSync(join(units, 'gdrive-other.service'), `[Service]\nExecStart=/usr/bin/rclone mount t:${at('remote')} ${at('nowhere')} --cache-dir ${at('cache2')} --vfs-cache-mode full\n`);
 writeFileSync(join(units, 'gdrive-broken.service'), '[Service]\nExecStart=/usr/bin/something else\n');
 writeFileSync(at('bin/xdg-open'), `#!/bin/sh\ncase "$1" in *.ods) exit 3;; esac\nreadlink /proc/$$/fd/2 > ${at('errors-go-to')}\nps -o pgid= $$ | tr -d ' ' > ${at('group')}; echo $$ >> ${at('group')}\nprintf '%s\\n' "$1" >> ${at('opened')}\n`, { mode: 0o755 });
 // Apps the two Open buttons can use. Each writes down how it was started.

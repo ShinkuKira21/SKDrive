@@ -45,6 +45,8 @@ RuntimeDirectoryMode=0700
 Environment=RCLONE_RC=true RCLONE_RC_ADDR=unix://%t/%N/rclone.sock
 ```
 
+- **It needs a recent rclone.** 1.76.1 works. With Debian 13's 1.60.1 the mount doesn't start at all, because
+  that version can't listen on a Unix socket. Delete the file to undo it.
 - systemd makes the folder before rclone starts and removes it when rclone stops, even when
   rclone is killed. That deals with problems 1 and 2.
 - Only the signed-in user can open the folder, so no other user can reach the socket.
@@ -101,5 +103,5 @@ Source: CJB knowledge `4b760705-ad36-40c3-bace-6f8ff23eefb2`, revision 2, and CJ
 
 ---
 
-*Last updated: 25 December 2026. Author(s): ShinkuKira21.*
+*Last updated: 27 December 2026. Author(s): ShinkuKira21.*
 *This document is a design.*

@@ -76,6 +76,10 @@ spaces, commands split over lines, and the `%h` and `%t` shortcuts. A service it
 understand is reported, not guessed at or skipped in silence. Whether a folder is connected
 comes from `/proc/self/mounts`.
 
+The command must also have `--vfs-cache-mode full` or `writes`. Without one, rclone sends new files straight
+to Google and keeps no record of them, so a running upload would look like nothing waiting. Such a mount is
+reported, and the reason says what to add. Found on Debian 13, on 27 December 2026.
+
 ## Known limits
 
 - **Finished and cleared while SKDrive was closed.** rclone clears an uploaded file from the

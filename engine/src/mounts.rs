@@ -187,6 +187,10 @@ pub fn parse_unit(id: &str, unit: &str, folders: &Folders) -> Result<Mount, Stri
     if !cache.starts_with('/') {
         return Err("--cache-dir isn't a full path".into());
     }
+    // Otherwise rclone uploads without keeping a record, and a running upload would look like nothing waiting.
+    if !value(&args, "--vfs-cache-mode").is_some_and(|m| ["writes", "full"].contains(&m.to_lowercase().as_str())) {
+        return Err("it keeps no record of uploads. Add --vfs-cache-mode full to its command".into());
+    }
     let path = PathBuf::from(path);
     let config = value(&args, "--config");
     if config.is_some_and(|c| !c.starts_with('/')) {
@@ -313,6 +317,9 @@ mod tests {
         Folders { home: "/home/me".into(), runtime: "/run/user/1".into() }
     }
     fn parse(command: &str) -> Result<Mount, String> {
+        parse_as_written(&format!("{command} --vfs-cache-mode full"))
+    }
+    fn parse_as_written(command: &str) -> Result<Mount, String> {
         parse_unit("x", &format!("[Service]\nExecStart={command}\n"), &folders())
     }
 
@@ -346,7 +353,7 @@ mod tests {
         for other in ["--include *.txt", "--filter=- x", "--exclude-from /x", "--max-size 1G", "--drive-skip-gdocs", "--ignore-case"] {
             assert_eq!(rules(other, ""), None, "{other}");
         }
-        let unit = |line: &str| parse_unit("x", &format!("[Service]\n{line}\nExecStart=rclone mount g: /d --cache-dir /c\n"), &folders()).unwrap().hides;
+        let unit = |line: &str| parse_unit("x", &format!("[Service]\n{line}\nExecStart=rclone mount g: /d --cache-dir /c --vfs-cache-mode full\n"), &folders()).unwrap().hides;
         assert_eq!(unit("Environment=RCLONE_RC=true RCLONE_RC_ADDR=unix:///s"), Some(vec![]));
         assert_eq!(unit("Environment=RCLONE_EXCLUDE=x"), None);
         assert_eq!(unit("EnvironmentFile=/x"), None);
@@ -388,9 +395,27 @@ mod tests {
     }
 
     #[test]
+    fn a_mount_without_a_write_cache_is_not_followed() {
+        let with = |more: &str| parse_as_written(&format!("rclone mount g: /d --cache-dir /c {more}"));
+        for good in ["--vfs-cache-mode full", "--vfs-cache-mode=writes", "--vfs-cache-mode off --vfs-cache-mode Full"] {
+            assert!(with(good).is_ok(), "{good}");
+        }
+        for bad in ["", "--vfs-cache-mode off", "--vfs-cache-mode=minimal", "--vfs-cache-mode", "--vfs-cache-mode full --vfs-cache-mode off"] {
+            assert!(with(bad).is_err_and(|e| e.contains("--vfs-cache-mode full")), "{bad}");
+        }
+    }
+
+    #[test]
+    fn the_readmes_own_service_is_understood() {
+        let unit = include_str!("../../README.md").split("```ini\n").nth(1).and_then(|t| t.split("```").next()).unwrap();
+        let m = parse_unit("personal", unit, &folders()).unwrap();
+        assert_eq!((m.path.as_path(), m.remote.as_str()), (Path::new("/home/me/GoogleDrive"), "gdrive:"));
+    }
+
+    #[test]
     fn problems_are_reported_beside_good_mounts() {
         let d = tempfile::tempdir().unwrap();
-        let good = "[Service]\nExecStart=rclone mount g: /d --cache-dir /c\n";
+        let good = "[Service]\nExecStart=rclone mount g: /d --cache-dir /c --vfs-cache-mode full\n";
         for n in ["gdrive-b.service", "gdrive-a.service", "gdrive-changed.service", "other.service"] {
             fs::write(d.path().join(n), good).unwrap();
         }

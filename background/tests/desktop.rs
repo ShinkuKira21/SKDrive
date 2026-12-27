@@ -113,7 +113,7 @@ impl World {
         }
         fs::write(p.join("conf"), "[t]\ntype = local\n").unwrap();
         let at = p.display();
-        let unit = format!("[Service]\nExecStart=/usr/bin/rclone mount t:{at}/remote {at}/mnt --cache-dir {at}/cache --config {at}/conf\n");
+        let unit = format!("[Service]\nExecStart=/usr/bin/rclone mount t:{at}/remote {at}/mnt --cache-dir {at}/cache --vfs-cache-mode full --config {at}/conf\n");
         fs::write(p.join(".config/systemd/user/gdrive-t.service"), unit).unwrap();
         // No service folders, so nothing real can be started on this bus.
         let conf = format!(

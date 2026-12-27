@@ -51,7 +51,7 @@ impl Box_ {
         fs::set_permissions(dir.path().join("rclone"), fs::Permissions::from_mode(0o755)).unwrap();
         fs::write(dir.path().join("kept/.skdrive-kept"), "").unwrap();
         fs::write(dir.path().join("choices.json"), format!("{{\"folder\":\"{p}/kept\"}}")).unwrap();
-        let unit = format!("[Service]\nExecStart={p}/rclone mount t:{p}/google {p}/Drive --cache-dir {p}/cache --config {p}/conf\n");
+        let unit = format!("[Service]\nExecStart={p}/rclone mount t:{p}/google {p}/Drive --cache-dir {p}/cache --vfs-cache-mode full --config {p}/conf\n");
         let mount = parse_unit("t", &unit, &Folders { home: String::new(), runtime: String::new() }).unwrap();
         let keeper = Self::keeper(dir.path(), &mount);
         let mut b = Self { rclone: None, mount, keeper, dir };

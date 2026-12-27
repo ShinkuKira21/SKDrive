@@ -188,16 +188,18 @@ fn terminal_args(app: &App, folder: &Path) -> Vec<OsString> {
         all.push(folder);
         vec![all]
     };
-    if let Some(flag) = &app.dir_flag {
-        return if flag.ends_with('=') { joined(flag) } else { vec![flag.into(), folder.into()] };
-    }
     let who = format!("{} {}", app.id, app.exec[0]).to_lowercase();
     let is = |names: &[&str]| names.iter().any(|n| who.contains(n));
+    // It ignores the folder without --new-window, which its own entry doesn't mention.
     if is(&["ptyxis"]) {
         let mut all = vec!["--new-window".into()];
         all.extend(joined("--working-directory="));
-        all
-    } else if is(&["kgx", "gnome-terminal", "org.gnome.terminal", "ghostty", "xfce4-terminal", "tilix", "terminator"]) {
+        return all;
+    }
+    if let Some(flag) = &app.dir_flag {
+        return if flag.ends_with('=') { joined(flag) } else { vec![flag.into(), folder.into()] };
+    }
+    if is(&["kgx", "gnome-terminal", "org.gnome.terminal", "ghostty", "xfce4-terminal", "tilix", "terminator"]) {
         joined("--working-directory=")
     } else if is(&["konsole"]) {
         vec!["--workdir".into(), folder.into()]
@@ -287,6 +289,8 @@ mod tests {
         assert!(args("xterm", "").is_empty());
         assert_eq!(args("org.gnome.Terminal", ""), ["--working-directory=/d/a b"]);
         assert_eq!(args("org.gnome.Ptyxis", ""), ["--new-window", "--working-directory=/d/a b"]);
+        let its_own = "X-TerminalArgDir=--working-directory";
+        assert_eq!(args("org.gnome.Ptyxis", its_own), ["--new-window", "--working-directory=/d/a b"]);
         assert_eq!(args("org.kde.konsole", ""), ["--workdir", "/d/a b"]);
         assert_eq!(args("x", "X-TerminalArgDir=--in="), ["--in=/d/a b"]);
         assert_eq!(args("x", "TerminalArgDir=-d"), ["-d", "/d/a b"]);

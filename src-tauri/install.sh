@@ -6,6 +6,7 @@ bin="$HOME/.local/bin/skdrive"
 data="${XDG_DATA_HOME:-$HOME/.local/share}"
 icons="$data/icons/hicolor"
 menu="$data/applications/skdrive.desktop"
+name=io.github.shinkukira21.SKDrive
 
 # A cache left by another program would hide the change.
 refresh() {
@@ -13,6 +14,12 @@ refresh() {
 }
 
 if [ "${1:-}" = --remove ]; then
+    # It refuses to close while a download, rename or delete would be cut off.
+    if busctl --user status "$name" >/dev/null 2>&1 &&
+        ! busctl --user call "$name" /io/github/shinkukira21/SKDrive "$name" Quit >/dev/null 2>&1; then
+        echo "Nothing was removed. Wait for SKDrive to finish, close its window, then run this again." >&2
+        exit 1
+    fi
     rm -f "$bin" "$menu" "$icons/scalable/apps/skdrive.svg"
     for n in 16 22 24 32; do rm -f "$icons/${n}x$n/apps/skdrive.png"; done
     refresh

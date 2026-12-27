@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=SKDrive background program
+Comment=Starts SKDrive's background program on desktops that don't tell systemd they have started
+Exec=sh -c "systemctl --user is-enabled --quiet skdrive-background.service && systemctl --user start skdrive-background.service"
+Icon=skdrive
+NoDisplay=true
+NotShowIn=GNOME;KDE;

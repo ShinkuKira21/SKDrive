@@ -80,7 +80,7 @@ impl Sandbox {
         fs::write(dir.path().join("conf"), "[t]\ntype = local\n").unwrap();
         // Read the mount from a service, so where rclone really keeps its records is tested too.
         let p = dir.path().display();
-        let unit = format!("[Service]\nExecStart=/usr/bin/rclone mount t:{p}/remote {p}/mnt --cache-dir {p}/cache\n");
+        let unit = format!("[Service]\nExecStart=/usr/bin/rclone mount t:{p}/remote {p}/mnt --cache-dir {p}/cache --vfs-cache-mode full\n");
         let none = Folders { home: String::new(), runtime: String::new() };
         let mut mount = parse_unit("t", &unit, &none).unwrap();
         mount.socket = progress.then(|| dir.path().join("run/rclone.sock"));

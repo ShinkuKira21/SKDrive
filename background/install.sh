@@ -6,10 +6,11 @@ unit=skdrive-background.service
 bin="$HOME/.local/bin/skdrive-background"
 menu="$HOME/.local/bin/skdrive-menu"
 units="$HOME/.config/systemd/user"
+signin="${XDG_CONFIG_HOME:-$HOME/.config}/autostart/skdrive-background.desktop"
 
 if [ "${1:-}" = --remove ]; then
     systemctl --user disable --now "$unit"
-    rm -f "$bin" "$menu" "$units/$unit"
+    rm -f "$bin" "$menu" "$units/$unit" "$signin"
     systemctl --user daemon-reload
     echo "Removed."
     exit
@@ -27,6 +28,8 @@ mv "$bin.new" "$bin"
 install -m 755 ../target/release/skdrive-menu "$menu.new"
 mv "$menu.new" "$menu"
 install -m 644 "$unit" "$units/$unit"
+# Xfce and some others never start the unit by themselves. This does nothing if it was turned off.
+install -Dm 644 skdrive-background.desktop "$signin"
 systemctl --user daemon-reload
 if [ "$off" = yes ]; then
     echo "SKDrive is updated. It stays off, because it was turned off in Settings."
