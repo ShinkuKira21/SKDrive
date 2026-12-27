@@ -37,6 +37,8 @@ use std::{
 
 /// Shorter than the 5 seconds rclone waits before uploading, so a small file is seen waiting.
 const EVERY: Duration = Duration::from_secs(3);
+/// Between scans, for the icon only.
+const GLANCE: Duration = Duration::from_secs(1);
 const LOOK_FOR_MOUNTS: Duration = Duration::from_secs(60);
 /// A shorter batch than this gets no progress notification.
 const SHORT_BATCH: u64 = 10;
@@ -177,6 +179,10 @@ impl App {
             let opened = Server::open(&socket_in(Path::new(&folders.runtime)));
             self.link = self.log.note("can't tell the window about uploads", opened);
         }
+    }
+
+    fn is_moving(&self) -> bool {
+        self.found.mounts.iter().filter_map(|m| m.socket.as_deref()).any(progress::is_moving)
     }
 
     fn tell(&mut self) {
@@ -333,10 +339,19 @@ fn run() -> Result<(), Box<dyn Error>> {
         app.tell();
         app.save();
         let batch = &app.saved.batch;
-        tray.show_uploading(!batch.is_empty() && !batch.is_finished());
+        let waiting = !batch.is_empty() && !batch.is_finished();
+        tray.show_busy(waiting || app.is_moving());
 
         let next = Instant::now() + EVERY;
-        while let Ok(event) = inbox.recv_timeout(next.saturating_duration_since(Instant::now())) {
+        loop {
+            let left = next.saturating_duration_since(Instant::now());
+            let Ok(event) = inbox.recv_timeout(left.min(GLANCE)) else {
+                if Instant::now() >= next {
+                    break;
+                }
+                tray.show_busy(waiting || app.is_moving());
+                continue;
+            };
             match event {
                 Event::Dismissed(id) => app.dismissed(id),
                 Event::Open => window::open(),

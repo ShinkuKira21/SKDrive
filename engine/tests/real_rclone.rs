@@ -284,6 +284,7 @@ fn progress_tells_uploads_and_downloads_apart() {
             if name == "down" {
                 assert!(matches!(p, Progress::Downloading { percent: Some(..=99), .. }), "{p:?}");
                 downs += 1;
+                assert!(progress::is_moving(s.mount.socket.as_deref().unwrap()));
                 continue;
             }
             assert!(!matches!(p, Progress::Downloading { .. }), "{name} is an upload");
@@ -302,6 +303,8 @@ fn progress_tells_uploads_and_downloads_apart() {
     }
     assert!(reading.wait().unwrap().success(), "the download didn't work, so this proved less");
     assert!(best.len() == 3 && best.values().all(|p| *p > 50) && speeds > 0 && downs > 0, "{best:?} {speeds} {downs}");
+    sleep(Duration::from_secs(1));
+    assert!(!progress::is_moving(s.mount.socket.as_deref().unwrap()));
     assert!(s.progress(&mut e).is_empty());
 }
 

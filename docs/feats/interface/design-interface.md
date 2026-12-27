@@ -60,8 +60,8 @@ clicking a file shows it in its folder. A narrow window has no room in the sideb
 
 The phoenix is large, with the words under it. It gets smaller in a short window, and stands alone with a
 count in a narrow one. The gold is darker in the light theme, so it can be seen. Downloads are those of this window,
-which can be stopped here, and [those of any other app](../upload-status/design-window-link.md#downloads). The top bar icon's
-picture changes for uploads only.
+which can be stopped here, and [those of any other app](../upload-status/design-window-link.md#downloads). The top bar icon
+flies for both too.
 
 The [top bar icon](../upload-status/design-notifications.md#the-top-bar-icon) has different phoenixes, on purpose. It is
 tiny, so it needs plain shapes. This button is large enough for the logo's. The maintainer chose to keep
