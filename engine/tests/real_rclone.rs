@@ -1,7 +1,7 @@
 //! Runs the engine against a real rclone mount of a local folder. Nothing goes to the internet.
 //! Needs rclone and FUSE: `cargo test --test real_rclone -- --ignored`
 use skdrive_engine::{
-    buffer::State,
+    buffer::{self, State},
     engine::Engine,
     mounts::{is_connected, parse_unit, Folders, Mount},
     progress::{self, Progress},
@@ -194,6 +194,20 @@ fn rename_delete_and_failed_upload() {
     }
     lock(0o755);
     assert_eq!(s.until_finished(&mut e, "c", b"three"), Outcome::OnGoogle);
+}
+
+#[test]
+#[ignore = "needs rclone and FUSE"]
+fn records_kept_under_another_name_are_noticed() {
+    let s = Sandbox::new(&[]);
+    let mut e = s.engine();
+    assert!(e.poll(&s.mount).unwrap().files.is_empty(), "a mount nothing was written to yet is fine");
+    // As with an alias, whose records go under the name of the remote it points to.
+    let mut alias = s.mount.clone();
+    alias.meta_root = s.dir.path().join("cache/vfsMeta/alias");
+    fs::write(s.file("f"), "x").unwrap();
+    assert!(e.poll(&alias).is_err());
+    assert_eq!(buffer::state_of(&alias.meta_root, "f"), Some(State::Unknown));
 }
 
 #[test]

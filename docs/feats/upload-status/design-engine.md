@@ -50,6 +50,7 @@ Five things can mislead a reader:
 | 9 | Saved state that can't be read is kept under another name and reported, not silently replaced | Followed files would be forgotten without a word |
 | 10 | A record is ignored when it is readable, `Dirty: false`, has no fingerprint, hasn't changed for a minute, and the buffer doesn't hold the file's contents. Any doubt keeps it `Unknown` | Trap 5. There is nothing on this PC to upload |
 | 11 | A followed file whose record says `OnGoogle`, but which rule 3 hasn't settled yet, is reported as `Finishing` | Otherwise it is in no list for a few seconds, or is called On Google too early |
+| 12 | A connected mount whose records folder doesn't exist fails the scan, and none of its kept copies are cleared | rclone makes the folder before it connects, so the records are somewhere else. An `alias` remote keeps them under the name of the remote it points to. Found on 27 December 2026 |
 
 ## Worked examples
 

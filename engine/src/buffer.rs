@@ -85,7 +85,8 @@ pub fn state_of(meta_root: &Path, path: &str) -> Option<State> {
     for _ in 0..REREADS {
         match read(&at) {
             Read::Entry(e) => return Some(e.state),
-            Read::Gone => return None,
+            // Without the folder itself, the records are away or somewhere else.
+            Read::Gone => return (!meta_root.is_dir()).then_some(State::Unknown),
             Read::Unreadable => thread::sleep(REREAD_DELAY),
         }
     }

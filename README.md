@@ -89,7 +89,8 @@ new terminal.
 
 Already have an rclone mount? It must be a systemd user service named `gdrive-NAME.service`, and its command
 must have `--cache-dir` and `--vfs-cache-mode full`. Otherwise SKDrive can't follow its uploads, and lists it
-under **Drives SKDrive can't use**.
+under **Drives SKDrive can't use**. The command must name the Google Drive remote itself: with an `alias` of
+it, every file says Unknown.
 
 If you don't, first [connect rclone to Google Drive](https://rclone.org/drive/), and call the remote `gdrive`.
 Then make the folder for your drive:
@@ -106,6 +107,7 @@ Description=Google Drive
 
 [Service]
 Type=notify
+ExecStartPre=-/usr/bin/fusermount3 -uz %h/GoogleDrive
 ExecStart=/usr/bin/rclone mount gdrive: %h/GoogleDrive --cache-dir %h/.cache/skdrive-rclone --vfs-cache-mode full
 Restart=on-failure
 RestartSec=10
@@ -113,6 +115,8 @@ RestartSec=10
 [Install]
 WantedBy=default.target
 ```
+
+The `ExecStartPre` line lets the drive start again if rclone was ever stopped by force.
 
 Start it now, and at every sign-in:
 
