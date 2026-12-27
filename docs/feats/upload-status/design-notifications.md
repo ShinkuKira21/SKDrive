@@ -87,8 +87,11 @@ While this program runs, SKDrive's icon shows in the top bar, so it can be seen 
 
   | Icon | When |
   | --- | --- |
-  | Idle: phoenix resting in a crescent moon | SKDrive knows of no file still waiting |
-  | Uploading: phoenix in flight | Any file is waiting or uploading, also while its drive can't be checked |
+  | Idle: phoenix resting in a crescent moon | SKDrive knows of no file still waiting, and nothing is downloading |
+  | Busy: phoenix in flight | Any file is waiting or uploading, also while its drive can't be checked, or any app is downloading a file from a drive |
+
+- Between scans it asks rclone once a second whether anything is moving, so the icon changes within about a second. Downloads
+  were added on 27 December 2026, when the maintainer saw the window say Downloading while the icon rested.
 
 - The idle icon is not a promise that a file is on Google. Only the notifications and the window say that.
 - Without the extension or X11 there is no icon, and nothing else changes. SKDrive waits, and the icon
@@ -100,14 +103,19 @@ Asked for by the maintainer on 26 December 2026, like OneDrive's on Windows. Unt
 
 | Part | What it shows |
 | --- | --- |
-| Top | SKDrive's logo and name, as in the window. Below them, how many files aren't on Google yet, "No uploads waiting", or why SKDrive can't say |
-| List | Files uploading, then finishing, then waiting, then unknown, then finished with the newest first. An upload has a progress bar |
+| Top | SKDrive's logo and name, as in the window. Below them, how many files aren't on Google yet, "No uploads waiting", or why SKDrive can't say. On the right, **Clear** |
+| List | Files uploading, then finishing, then waiting, then downloading, then unknown, then uploads and [downloads](design-window-link.md#downloads) that ended, with the newest first. A file that is moving has a progress bar |
 | Bottom | **Open in SKDrive**, which opens the window |
 
 - It says the same as the window's Transfers list, from the same [link](design-window-link.md), and changes while it is open.
 - Until the first check arrives, up to 3 seconds, the top says **Checking**. It never says that nothing is waiting before then.
   Files already known are listed straight away.
+- Each row has the file's name, its drive and folder, and its state. A finished file has a tick only while it is
+  [still in the drive](design-window-link.md#finished-files).
 - It lists at most 30 files, and says how many more there are.
+- **Clear** empties the list of everything that has ended, Not confirmed included, here and in the window's Transfers. Files
+  still moving, waiting or unknown stay. It changes only the list, never a file. It is there only when something can be
+  cleared. Asked for by the maintainer on 27 December 2026.
 - `skdrive-menu` draws it, so it runs only while it is open, and closes in the same ways as the menu. Another click on
   the icon closes it too. If it can't be shown, the click opens the window instead.
 - It follows GNOME's light or dark style.

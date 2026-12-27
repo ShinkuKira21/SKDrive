@@ -1,11 +1,12 @@
 //! The panel of uploads: see "The panel" in docs/feats/upload-status/design-notifications.md.
-use crate::list::{words, Is, Picture, Row, Shown, Tone};
+use crate::list::{place, words, Is, Picture, Row, Shown, Tone};
 use gtk::{gdk, gdk_pixbuf, gio, glib, pango, prelude::*};
 use skdrive_engine::{
+    ask::{self, Question},
     link::{follow, socket_in},
-    mounts::Folders,
+    mounts::{discover, Folders},
 };
-use std::{io::Cursor, path::Path, sync::mpsc, thread, time::Duration};
+use std::{cell::Cell, collections::HashMap, io::Cursor, path::Path, rc::Rc, sync::mpsc, thread, time::Duration};
 
 pub const WIDTH: i32 = 340;
 const LIST_HEIGHT: i32 = 320;
@@ -46,7 +47,8 @@ fn dress(dark: bool) {
         progressbar progress {{ background: {accent}; }}
         .open {{ background: {raised}; color: {ink}; border: 1px solid {line}; border-radius: 6px; padding: 6px; box-shadow: none; text-shadow: none; }}
         .open:hover, .open:active {{ background: {hover}; }}
-        .open:focus {{ outline: 1px solid {accent}; outline-offset: -3px; }}"
+        .open:focus {{ outline: 1px solid {accent}; outline-offset: -3px; }}
+        .clear {{ font-size: smaller; padding: 3px 10px; }}"
     );
     let look = gtk::CssProvider::new();
     if let (Ok(()), Some(screen)) = (look.load_from_data(css.as_bytes()), gdk::Screen::default()) {
@@ -89,7 +91,10 @@ fn when(at: u64) -> String {
     said.map(Into::into).unwrap_or_default()
 }
 
-fn draw_row(row: &Row) -> gtk::Box {
+/// What each drive is called, by its id.
+type Labels = HashMap<String, String>;
+
+fn draw_row(row: &Row, labels: &Labels) -> gtk::Box {
     let name = row.path.rsplit('/').next().unwrap_or(&row.path);
     let kind = gio::content_type_get_icon(&gio::content_type_guess(Some(name), None::<&[u8]>).0);
     let picture = gtk::Image::from_gicon(&kind, gtk::IconSize::LargeToolbar);
@@ -99,8 +104,13 @@ fn draw_row(row: &Row) -> gtk::Box {
     // The end tells two similar names apart, and holds the type.
     title.set_ellipsize(pango::EllipsizeMode::Middle);
     middle.add(&title);
+    let whole = place(labels.get(&row.drive).unwrap_or(&row.drive), &row.path);
+    let folder = text(&whole, &["small", "mute"]);
+    // The folder the file is in matters most, and comes last.
+    folder.set_ellipsize(pango::EllipsizeMode::Start);
+    middle.add(&folder);
     let percent = match row.is {
-        Is::Uploading { percent, .. } => percent,
+        Is::Uploading { percent, .. } | Is::Downloading { percent, .. } => percent,
         Is::Finishing => Some(100),
         _ => None,
     };
@@ -111,8 +121,12 @@ fn draw_row(row: &Row) -> gtk::Box {
     }
     let (sign, colour) = match row.is {
         Is::Uploading { .. } | Is::Finishing => ("go-up-symbolic", "accent"),
+        Is::Downloading { .. } => ("go-down-symbolic", "accent"),
+        Is::Downloaded(_) => ("folder-download-symbolic", "mute"),
         Is::Waiting => ("document-open-recent-symbolic", "mute"),
         Is::OnGoogle(_) => ("object-select-symbolic", "good"),
+        Is::NotChecked(_) => ("dialog-question-symbolic", "mute"),
+        Is::Gone => ("action-unavailable-symbolic", "mute"),
         Is::Retrying(_) | Is::Unknown | Is::NotConfirmed(_) => ("dialog-warning-symbolic", "warn"),
     };
     let quiet = if colour == "warn" { "warn" } else { "mute" };
@@ -121,7 +135,7 @@ fn draw_row(row: &Row) -> gtk::Box {
     sign.style_context().add_class(colour);
 
     let all = gtk::Box::new(gtk::Orientation::Horizontal, 10);
-    all.set_tooltip_text(Some(&row.path));
+    all.set_tooltip_text(Some(&format!("{whole} / {name}")));
     all.add(&picture);
     all.pack_start(&middle, true, true, 0);
     all.add(&sign);
@@ -148,6 +162,14 @@ pub fn build() -> gtk::Box {
     let top = text("", &["small"]);
     beside.add(&top);
     head.pack_start(&beside, true, true, 0);
+    let clear = gtk::Button::with_label("Clear");
+    clear.set_valign(gtk::Align::Center);
+    clear.set_tooltip_text(Some("Clear what has ended from the list. Your files stay where they are."));
+    clear.style_context().add_class("open");
+    clear.style_context().add_class("clear");
+    // Shown only while there is something to clear.
+    clear.set_no_show_all(true);
+    head.add(&clear);
     all.add(&head);
     let line = || {
         let l = gtk::Box::new(gtk::Orientation::Horizontal, 0);
@@ -174,15 +196,27 @@ pub fn build() -> gtk::Box {
     open.grab_focus();
 
     let (tell, inbox) = mpsc::channel();
-    let socket = socket_in(Path::new(&Folders::from_env().runtime));
+    let folders = Folders::from_env();
+    let units = Path::new(&folders.home).join(".config/systemd/user");
+    let labels: Labels = discover(&units, &folders).unwrap_or_default().mounts.into_iter().map(|m| (m.id, m.label)).collect();
+    let socket = socket_in(Path::new(&folders.runtime));
     thread::spawn(move || loop {
         let lost = follow(&socket, || true, |m| drop(tell.send(Ok(m))));
         let _ = tell.send(Err(lost));
         thread::sleep(AGAIN);
     });
+    let ended = Rc::new(Cell::new(None));
+    let (upto, asked) = (ended.clone(), ask::socket_in(Path::new(&folders.runtime)));
+    clear.connect_clicked(move |_| {
+        if let Some(until) = upto.get() {
+            let at = asked.clone();
+            // The emptier list comes over the link. If nobody answers, the list stays as it is.
+            thread::spawn(move || ask::ask(&at, &Question::ClearEnded { until }));
+        }
+    });
     let mut picture = Picture::default();
     let mut last = picture.shown();
-    draw(&last, &top, &list);
+    draw(&last, &labels, &top, &list);
     glib::timeout_add_local(REDRAW, move || {
         for m in inbox.try_iter() {
             match m {
@@ -192,7 +226,9 @@ pub fn build() -> gtk::Box {
         }
         let now = picture.shown();
         if now != last {
-            draw(&now, &top, &list);
+            draw(&now, &labels, &top, &list);
+            ended.set(now.ended);
+            clear.set_visible(now.ended.is_some());
             last = now;
         }
         glib::ControlFlow::Continue
@@ -200,7 +236,7 @@ pub fn build() -> gtk::Box {
     all
 }
 
-fn draw(shown: &Shown, top: &gtk::Label, list: &gtk::Box) {
+fn draw(shown: &Shown, labels: &Labels, top: &gtk::Label, list: &gtk::Box) {
     top.set_text(&shown.top);
     let look = top.style_context();
     let (on, off) = if shown.tone == Tone::Warn { ("warn", "mute") } else { ("mute", "warn") };
@@ -209,10 +245,10 @@ fn draw(shown: &Shown, top: &gtk::Label, list: &gtk::Box) {
 
     list.foreach(|old| list.remove(old));
     for row in &shown.rows {
-        list.add(&draw_row(row));
+        list.add(&draw_row(row, labels));
     }
     if shown.rows.is_empty() && shown.tone == Tone::Quiet {
-        let none = text("Files you copy into a drive show here.", &["mute"]);
+        let none = text("Uploads and downloads show here.", &["mute"]);
         none.set_xalign(0.5);
         list.pack_start(&none, true, true, 0);
     }

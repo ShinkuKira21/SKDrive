@@ -434,6 +434,8 @@ impl Keeper {
             })),
             Question::Renamed { drive, from, to } => done(self.renamed(&drive, &from, &to).map(|()| vec![])),
             Question::Deleted { drive, path } => done(self.deleted(&drive, &path).map(|()| vec![])),
+            // The background program answers this one itself.
+            Question::ClearEnded { .. } => Answer::Failed { why: "the choices have no such list".into() },
             Question::Open { drive, path } => Answer::Open { kept: self.for_opening(&drive, &path) },
         }
     }

@@ -66,6 +66,7 @@ Environment=RCLONE_RC=true RCLONE_RC_ADDR=unix://%t/%N/rclone.sock
 | 7 | If the socket is missing, refuses, is slow or replies with something unclear, there is no progress and no error for the user. The states carry on | Progress is an extra |
 | 8 | Each question has a limit of 1 second and 4 MB | A stuck rclone must not hold up the states |
 | 9 | SKDrive asks only `vfs/queue` and `core/stats` | It has no need for anything else |
+| 10 | A transfer with no destination, for a file with no upload on its way, is a [download](design-window-link.md#downloads). `core/stats` is asked every scan, and `vfs/queue` only while something is waiting | Downloads can start at any time |
 
 ## Worked examples
 
@@ -79,6 +80,7 @@ Environment=RCLONE_RC=true RCLONE_RC_ADDR=unix://%t/%N/rclone.sock
 | Waiting | Not in the list | A download with the same name | Waiting |
 | Waiting | Socket missing | Socket missing | Waiting |
 | On Google | Uploading | 60 of 60 MB | What the engine says, as it does now |
+| On Google | Nothing | 30 of 60 MB, 6 MB/s, no destination | Downloading, 50%, 5 seconds left |
 
 ## Known limits
 

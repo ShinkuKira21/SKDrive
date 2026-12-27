@@ -64,7 +64,16 @@ impl Engine {
         Ok(Update { files, finished })
     }
 
-    /// The last 200 files that finished, newest first.
+    /// Empties the list of what finished up to that time.
+    pub fn clear(&mut self, until: u64) -> io::Result<()> {
+        let mut next = self.tracker.clone();
+        next.clear(until);
+        next.save(&self.state)?;
+        self.tracker = next;
+        Ok(())
+    }
+
+    /// What finished lately, newest first, with each path once.
     pub fn history(&self) -> impl Iterator<Item = &Finished> {
         self.tracker.history()
     }
@@ -78,6 +87,30 @@ mod tests {
 
     const WAITING: &str = r#"{"Size":5,"Dirty":true,"Fingerprint":""}"#;
     const UPLOADED: &str = r#"{"Size":5,"Dirty":false,"Fingerprint":"5,x"}"#;
+
+    #[test]
+    fn clearing_the_list_is_saved_and_forgets_no_upload() {
+        let (d, m) = setup();
+        let state = d.path().join("state.json");
+        fs::create_dir_all(&m.meta_root).unwrap();
+        for name in ["a", "b"] {
+            fs::write(m.meta_root.join(name), WAITING).unwrap();
+        }
+        let mut e = Engine::open(state.clone()).unwrap().0;
+        e.poll(&m).unwrap();
+        fs::write(m.meta_root.join("a"), UPLOADED).unwrap();
+        e.poll(&m).unwrap();
+        thread::sleep(SETTLE);
+        e.poll(&m).unwrap();
+        let at = e.history().next().unwrap().at;
+        e.clear(at - 1).unwrap();
+        assert_eq!(e.history().count(), 1);
+        e.clear(at).unwrap();
+        let mut e = Engine::open(state).unwrap().0;
+        assert_eq!(e.history().count(), 0);
+        fs::remove_file(m.meta_root.join("b")).unwrap();
+        assert_eq!(e.poll(&m).unwrap().finished[0].outcome, Outcome::Unconfirmed);
+    }
 
     fn setup() -> (tempfile::TempDir, Mount) {
         let d = tempfile::tempdir().unwrap();

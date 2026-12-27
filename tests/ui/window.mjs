@@ -225,8 +225,10 @@ try {
     const spot = await middle('#tray'); await move(...spot); await until('the list opens', popup); await move(...spot, true); await says('a click opens the view', heading, 'Transfers'); assert.equal(await popup(), ''); await away(); await press('#back'); await says('back', heading, /demo/i); await until('rows', () => row('Film.mp4')); await click('New backup.zip');
   });
   await check('killing the background program makes everything Unknown, and it recovers', async () => {
-    await end(bg); await upload('New backup.zip', 'Unknown', 11000); await says('the panel', panel, /can’t be checked/);
+    writeFileSync(at('Demo Drive/Documents/Short stay.zip'), Buffer.alloc(1e5, 3)); await hover(); await says('its folder', popup, /Completed \(2\)[\s\S]*Short stay.zip\s+Demo Drive \/ Documents\s+On Google/); await away();
+    await end(bg); rmSync(at('Demo Drive/Documents/Short stay.zip')); await upload('New backup.zip', 'Unknown', 11000); await says('the panel', panel, /can’t be checked/);
     bg = background(); await upload('New backup.zip', 'On Google');
+    await hover(); await says('the deleted file has no tick', popup, /Completed \(1\)[\s\S]*No longer in the drive \(1\)[\s\S]*Short stay.zip/); await sleep(250); await shot('4-gone'); await away();
   });
   await check('double-click opens a folder; keyboard goes in and back', async () => {
     await click('Documents', 2); await says('the folder', heading, 'Documents'); await until('its files', async () => (await names()).includes('Letter & <b>bold.odt'));

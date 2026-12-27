@@ -59,8 +59,9 @@ clicking a file shows it in its folder. A narrow window has no room in the sideb
 | Grey phoenix, clear background | Why uploads can't be checked | The background program or every drive can't be read. It never says Idle then |
 
 The phoenix is large, with the words under it. It gets smaller in a short window, and stands alone with a
-count in a narrow one. The gold is darker in the light theme, so it can be seen. Downloads are those of this window: opening a
-file that isn't on this PC, and Download. The top bar icon shows uploads only.
+count in a narrow one. The gold is darker in the light theme, so it can be seen. Downloads are those of this window,
+which can be stopped here, and [those of any other app](../upload-status/design-window-link.md#downloads). The top bar icon
+flies for both too.
 
 The [top bar icon](../upload-status/design-notifications.md#the-top-bar-icon) has different phoenixes, on purpose. It is
 tiny, so it needs plain shapes. This button is large enough for the logo's. The maintainer chose to keep

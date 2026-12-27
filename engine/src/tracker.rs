@@ -3,7 +3,7 @@
 use crate::buffer::{Scan, State};
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::{BTreeMap, VecDeque},
+    collections::{BTreeMap, HashSet, VecDeque},
     ffi::OsString,
     fs,
     io::{self, Write},
@@ -102,8 +102,15 @@ impl Tracker {
         self.followed.get(mount).is_some_and(|f| f.contains_key(path))
     }
 
+    /// Newest first, and each path once: an earlier result says nothing about the newest version.
     pub fn history(&self) -> impl Iterator<Item = &Finished> {
-        self.history.iter()
+        let mut listed = HashSet::new();
+        self.history.iter().filter(move |f| listed.insert((&f.mount, &f.path)))
+    }
+
+    /// Forgets what finished up to that time. Files still being followed stay.
+    pub fn clear(&mut self, until: u64) {
+        self.history.retain(|f| f.at > until);
     }
 
     /// Compare a complete scan with the files being followed. Returns what has just finished, and
@@ -224,6 +231,20 @@ mod tests {
         assert_eq!((done.len(), done[0].path.as_str(), done[0].outcome), (1, "a", Outcome::Unconfirmed));
         t.update("p", &map(&[("b", OnGoogle)]), now, 0);
         assert_eq!(t.update("p", &map(&[("b", OnGoogle)]), now + SETTLE, 0).0[0].path, "b");
+    }
+
+    #[test]
+    fn a_path_is_listed_once_with_its_newest_result() {
+        let (mut t, now) = (Tracker::default(), Instant::now());
+        for mount in ["p", "q"] {
+            t.update(mount, &map(&[("a", Waiting)]), now, 1);
+            t.update(mount, &map(&[("a", OnGoogle)]), now, 1);
+            t.update(mount, &map(&[("a", OnGoogle)]), now + SETTLE, 1);
+        }
+        t.update("p", &map(&[("a", Waiting)]), now, 2);
+        t.update("p", &map(&[]), now, 2);
+        let listed: Vec<_> = t.history().map(|f| (f.mount.as_str(), f.outcome, f.at)).collect();
+        assert_eq!(listed, [("p", Outcome::Unconfirmed, 2), ("q", Outcome::OnGoogle, 1)]);
     }
 
     #[test]

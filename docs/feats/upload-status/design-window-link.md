@@ -22,8 +22,9 @@ has no upload record.
 | --- | --- | --- |
 | Hello | On connecting | The version of the link |
 | Files | On connecting, and when they change | Everything in one drive's buffer: path, size and state |
-| Progress | While something is uploading | Percentage, speed, time left and failed tries, for each file that has them |
-| Finished | On connecting, and when one finishes | The last 200 files, and whether each is on Google or not confirmed |
+| Progress | While something is uploading or downloading | Percentage, speed, time left and failed tries, for each file that has them |
+| Finished | On connecting, and when something in it changes | The last 200 files, each once with its newest result: on Google or not confirmed, and [whether it is still in the drive](#finished-files) |
+| Downloaded | On connecting, and when something in it changes | The last 50 [downloads](#downloads) that ended |
 | Checked | After every scan, about every 3 seconds | Which drives were read, and which couldn't be |
 | Kept | When one changes | One drive's storage choices, and what is happening to its kept copies. See [Keep choices](../keep-choices/design-keep-choices.md) |
 | Place | When it changes | The kept folder, and the policy for new files |
@@ -50,6 +51,48 @@ reads. Without the link folders still open, and only the upload states are missi
 The engine waits for a second look before it calls an upload finished (its [rule 3](design-engine.md#rules)). For those few seconds
 the file is **Finishing**: it stays in Transfers and in the top bar panel, below the files uploading, and still counts as
 not on Google yet. The upload column says Finishing too, never On Google. Added on 27 December 2026, with version 3 of the link.
+
+## Finished files
+
+A finished upload stays in the list, but the file can be deleted, moved or renamed afterwards. A tick beside it would then say
+that an original is safe to delete when it may be the only copy. So the background program looks in the mounted drive for each
+finished file, and the list says what it found:
+
+| Found | Shown | Tick |
+| --- | --- | --- |
+| The file is there | On Google, and when it finished | Yes |
+| The drive says there is no such file | No longer in the drive | No |
+| Not looked at yet, an error, no answer, or the drive isn't connected | Uploaded, and when, not checked since | No |
+
+- A new entry is looked for straight away, and all of them again every minute. So a tick can be up to a minute out of date, or
+  longer for a file deleted from another device, because rclone remembers a folder's contents for 5 minutes by default.
+- An answer older than 3 minutes is not believed.
+- Looking can hang when a drive has trouble. Each drive has its own thread for it, so scans, notifications and the other drives
+  carry on.
+- It only looks at names. It never opens or downloads a file.
+- A path uploaded several times is listed once, with its newest result. An older "On Google" says nothing about a newer version.
+- Each row names the file's drive and folder, because files in different folders often have the same name.
+
+Asked for by the maintainer on 27 December 2026, with version 4 of the link.
+
+## Downloads
+
+The panel and Transfers also list files coming from a drive to this PC, whichever app reads them: SKDrive's own Download, the file
+explorer, or an archive being unpacked. Asked for by the maintainer on 27 December 2026, with version 5 of the link, after a
+124 MB download never appeared.
+
+- rclone says which files it is reading from Google, and how far each is. A file with an upload on its way is never called a
+  download.
+- When the reading ends and rclone holds the whole file, it is listed as **Downloaded**, with the time. An app that read only
+  part of a file, such as a video player, leaves nothing behind.
+- SKDrive looks every 3 seconds, so a download shorter than that may never be listed. This also keeps out most of the pictures
+  that a file explorer reads for its thumbnails.
+- Downloaded never says that a file is on Google or safe to delete, and has no tick.
+- The list of downloads isn't saved, so it starts empty when the background program does.
+- Copies that SKDrive keeps on this PC don't go through the drive's folder. The Storage column shows those.
+
+**Clear** in the panel asks over the socket for [storage choices](../keep-choices/design-keep-choices.md), because this link goes
+one way. It names the newest entry shown, so anything that ends after that stays in the list.
 
 ## Files with no upload record
 

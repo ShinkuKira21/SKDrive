@@ -3,19 +3,22 @@
 //! `cargo run --example link -- STATE_FILE`. Never give it the real program's state file.
 use skdrive_engine::{
     ask,
+    downloads::Downloads,
     engine::Engine,
+    here::Checker,
     keep::{choices_in, Keeper},
     link::{socket_in, Server},
     mounts::{discover, is_connected, Folders},
     progress,
 };
-use std::{env, error::Error, path::Path, sync::Arc, thread, time::Duration};
+use std::{env, error::Error, path::Path, sync::Arc, thread, time::{Duration, SystemTime, UNIX_EPOCH}};
 
 fn main() -> Result<(), Box<dyn Error>> {
     let state = env::args().nth(1).ok_or("give a file to keep the state in")?;
     let folders = Folders::from_env();
     let units = Path::new(&folders.home).join(".config/systemd/user");
     let (mut engine, _) = Engine::open(state.into())?;
+    let (mut checker, mut downloads) = (Checker::default(), Downloads::default());
     let link = Server::open(&socket_in(Path::new(&folders.runtime)))?;
     std::fs::create_dir_all(folders.state())?;
     let keeper = Arc::new(Keeper::open(choices_in(&folders.state()))?.0);
@@ -33,10 +36,17 @@ fn main() -> Result<(), Box<dyn Error>> {
         let (place, drives) = keeper.view();
         link.show_kept(place, drives);
         let look = seen.iter().map(|(m, u)| {
-            let live = |u: &skdrive_engine::engine::Update| m.socket.as_deref().map(|s| progress::of(&u.files, s)).unwrap_or_default();
-            (m.id.as_str(), u.as_ref().map(|u| (&u.files, live(u))))
+            let u = u.as_ref().map(|u| (&u.files, m.socket.as_deref().map(|s| progress::of(&u.files, s)).unwrap_or_default()));
+            if let Some((files, live)) = &u {
+                let at = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
+                downloads.update(m, files, live, at);
+            }
+            (m.id.as_str(), u)
         });
-        link.show(look.collect(), engine.history());
+        let look = look.collect();
+        link.show_downloaded(downloads.ended());
+        let connected: Vec<_> = seen.iter().filter(|(_, u)| u.is_some()).map(|(m, _)| (m.id.as_str(), m.path.as_path())).collect();
+        link.show(look, checker.check(&connected, engine.history()));
         thread::sleep(Duration::from_secs(3));
     }
 }
