@@ -81,6 +81,18 @@ The command must also have `--vfs-cache-mode full` or `writes`. Without one, rcl
 to Google and keeps no record of them, so a running upload would look like nothing waiting. Such a mount is
 reported, and the reason says what to add. Found on Debian 13, on 27 December 2026.
 
+### Shared with me
+
+A service with `--drive-shared-with-me` shows [Shared with me](../interface/design-interface.md#shared-with-me).
+
+- rclone adds a suffix to the remote's name in its buffer folders when a command changes the remote's settings. The suffix is
+  the first 5 characters of the URL-safe base64 of the MD5 of those settings. For this option alone they are
+  `shared_with_me='true'`, so the records are in `vfsMeta/gdrive{ysOIc}`. Checked with rclone 1.76.1. If another version
+  names it differently, the engine finds no records and says so.
+- Another `--drive-` option would change the suffix, so beside this one it is refused.
+- `--read-only` is required.
+- Every question SKDrive asks Google itself is given the same option. Without it, rclone would look in My Drive.
+
 ## Known limits
 
 - **Finished and cleared while SKDrive was closed.** rclone clears an uploaded file from the

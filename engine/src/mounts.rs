@@ -23,7 +23,14 @@ pub struct Mount {
     pub cache: PathBuf,
     /// The service's `--exclude` rules. `None` when it hides files in a way SKDrive doesn't follow.
     pub hides: Option<Vec<String>>,
+    /// Google's Shared with me. These are other people's files, so SKDrive only ever reads them.
+    pub shared: bool,
 }
+
+const SHARED: &str = "--drive-shared-with-me";
+/// rclone adds this to the remote's name in its cache folders when that option is given, and no other for the remote.
+/// It is made from the MD5 of `shared_with_me='true'`.
+const SHARED_SUFFIX: &str = "{ysOIc}";
 
 /// Options that change which files a mount shows, besides `--exclude`.
 const FILTERS: [&str; 11] = [
@@ -140,7 +147,7 @@ pub fn discover(unit_dir: &Path, folders: &Folders) -> io::Result<Found> {
             Err(reason) => found.problems.push(Problem { service, reason }),
         }
     }
-    found.mounts.sort_by(|a, b| a.id.cmp(&b.id));
+    found.mounts.sort_by(|a, b| (a.shared, &a.id).cmp(&(b.shared, &b.id)));
     found.problems.sort_by(|a, b| a.service.cmp(&b.service));
     Ok(found)
 }
@@ -203,8 +210,18 @@ pub fn parse_unit(id: &str, unit: &str, folders: &Folders) -> Result<Mount, Stri
     if config.is_some_and(|c| !c.starts_with('/')) {
         return Err("--config isn't a full path".into());
     }
-    let hidden = has_hidden_settings(unit) || args.iter().any(|a| a.starts_with("--drive-") || FILTERS.iter().any(|f| a.starts_with(f)));
+    let is_on = |name: &str| args.iter().any(|a| a.strip_prefix(name).is_some_and(|v| matches!(v, "" | "=true")));
+    let shared = is_on(SHARED);
+    if shared && args.iter().any(|a| a.starts_with("--drive-") && !a.starts_with(SHARED)) {
+        return Err(format!("{SHARED} can't be used with other --drive- options"));
+    }
+    if shared && !is_on("--read-only") {
+        return Err("Shared with me holds other people's files. Add --read-only to its command".into());
+    }
+    let name = if shared { format!("{name}{SHARED_SUFFIX}") } else { name.into() };
+    let hidden = has_hidden_settings(unit) || args.iter().any(|a| (a.starts_with("--drive-") && !shared) || FILTERS.iter().any(|f| a.starts_with(f)));
     Ok(Mount {
+        shared,
         hides: (!hidden).then(|| values(&args, "--exclude")),
         id: id.into(),
         remote: remote.clone(),
@@ -417,6 +434,39 @@ mod tests {
         let unit = include_str!("../../README.md").split("```ini\n").nth(1).and_then(|t| t.split("```").next()).unwrap();
         let m = parse_unit("personal", unit, &folders()).unwrap();
         assert_eq!((m.path.as_path(), m.remote.as_str()), (Path::new("/home/me/GoogleDrive"), "gdrive:"));
+    }
+
+    #[test]
+    fn shared_with_me_is_only_read_and_has_its_own_records() {
+        let with = |more: &str| parse(&format!("rclone mount g: \"/d/Shared with me\" --cache-dir /c {more}"));
+        let m = with("--drive-shared-with-me --read-only --exclude /x").unwrap();
+        assert!(m.shared);
+        assert_eq!((m.label.as_str(), m.meta_root.as_path()), ("Shared with me", Path::new("/c/vfsMeta/g{ysOIc}")));
+        assert_eq!(m.buffered("a/b"), Path::new("/c/vfs/g{ysOIc}/a/b"));
+        assert_eq!(m.hides, Some(vec!["/x".into()]));
+        assert!(with("--read-only=true --drive-shared-with-me=true").unwrap().shared);
+        assert!(!with("--read-only").unwrap().shared);
+        for bad in ["--drive-shared-with-me", "--drive-shared-with-me --read-only=false"] {
+            assert!(with(bad).is_err_and(|e| e.contains("Add --read-only")), "{bad}");
+        }
+        assert!(with("--drive-shared-with-me --read-only --drive-skip-gdocs").is_err());
+    }
+
+    #[test]
+    fn the_readmes_service_for_shared_with_me_is_understood() {
+        let unit = include_str!("../../README.md").split("```ini\n").nth(2).and_then(|t| t.split("```").next()).unwrap();
+        let m = parse_unit("shared", unit, &folders()).unwrap();
+        assert_eq!((m.path.as_path(), m.shared), (Path::new("/home/me/Shared with me"), true));
+    }
+
+    #[test]
+    fn shared_with_me_comes_last() {
+        let d = tempfile::tempdir().unwrap();
+        let unit = "[Service]\nExecStart=rclone mount g: /d --cache-dir /c --vfs-cache-mode full";
+        fs::write(d.path().join("gdrive-z.service"), unit).unwrap();
+        fs::write(d.path().join("gdrive-a.service"), format!("{unit} --drive-shared-with-me --read-only")).unwrap();
+        let f = discover(d.path(), &folders()).unwrap();
+        assert_eq!(f.mounts.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ["z", "a"]);
     }
 
     #[test]

@@ -410,6 +410,9 @@ impl Keeper {
             result.map_or_else(|e| Answer::Failed { why: e.to_string() }, |before| Answer::Done { before })
         };
         match question {
+            Question::Choose { drive, .. } if lock(&self.mounts).iter().any(|m| m.id == drive && m.shared) => {
+                Answer::Failed { why: "Shared with me is only read, so its files can't be kept".into() }
+            }
             Question::Choose { drive, items } => done(self.change(|s| {
                 let d = s.drives.entry(drive.clone()).or_default();
                 let at = now();
@@ -645,7 +648,8 @@ impl Keeper {
         let Some(root) = root else { return notes };
         // Left by a run that was stopped part-way. Nothing in it was ever offered as a kept copy.
         let _ = fs::remove_dir_all(root.join(INCOMING));
-        for mount in mounts.iter().filter(|m| is_connected(&m.path)) {
+        // An edited copy from Shared with me could never be sent back.
+        for mount in mounts.iter().filter(|m| !m.shared && is_connected(&m.path)) {
             // Interrupted means that a new choice stopped a download, so nothing is wrong.
             let failed = self.pass_one(mount, mounts, &root, now, &mut notes).err().filter(|e| e.kind() != io::ErrorKind::Interrupted);
             let why = failed.map(|e| e.to_string()).unwrap_or_default();

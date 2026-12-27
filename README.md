@@ -143,6 +143,42 @@ SKDrive notices them, and then they aren't kept on this PC.
 
 ### Optional extras
 
+#### Shared with me
+
+What other people have shared with you can be a drive of its own, for looking, opening and downloading. SKDrive never
+changes anything in it. Make its folder:
+
+```bash
+mkdir -p ~/"Shared with me"
+```
+
+Save this as `~/.config/systemd/user/gdrive-shared.service`:
+
+```ini
+[Unit]
+Description=Google Drive: Shared with me
+
+[Service]
+Type=notify
+ExecStartPre=-/usr/bin/fusermount3 -uz "%h/Shared with me"
+ExecStart=/usr/bin/rclone mount gdrive: "%h/Shared with me" --drive-shared-with-me --read-only --cache-dir %h/.cache/skdrive-rclone-shared --vfs-cache-mode full
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target
+```
+
+Then start it:
+
+```bash
+systemctl --user enable --now gdrive-shared.service
+```
+
+Keep `--read-only`. SKDrive doesn't use the drive without it.
+
+#### Icon and percentages
+
 - **The top bar icon on GNOME** needs an extension. Install it, sign out and in again, then turn on
   **Status Icons** in the Extensions app. Other desktops may show the icon by themselves.
 

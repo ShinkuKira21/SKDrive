@@ -2,7 +2,7 @@
 // local folders. Nothing goes to the internet and no real drive is touched.
 //   cargo build -p skdrive --bins --examples && cargo build -p skdrive-engine --example link && node tests/ui/window.mjs [SCREENSHOT_FOLDER]
 // PART=storage checks the storage choices instead, and PART=google a drive whose own list is out of date,
-// and PART=refused having only a drive that SKDrive can't use.
+// PART=shared Shared with me, which is only read, and PART=refused having only a drive that SKDrive can't use.
 // The parts can run side by side.
 // Needs rclone, FUSE, weston and WebKitWebDriver, and 21 GB free where temporary files go.
 import { spawn, execFileSync } from 'node:child_process';
@@ -31,7 +31,10 @@ writeFileSync(at('conf'), '[t]\ntype = local\n');
 const mount = `"${at('Demo Drive')}" --cache-dir ${at('cache')} --vfs-cache-mode full --config ${at('conf')}`;
 // Stands in for losing the internet: asking Google fails while a file called `offline` is there.
 writeFileSync(at('bin/rclone'), `#!/bin/sh\necho "$*" >> ${at('asked')}\n[ -e ${at('offline')} ] && { echo 'no such host' >&2; exit 1; }\n[ -e ${at('slow')} ] && sleep 2\nexec /usr/bin/rclone "$@"\n`, { mode: 0o755 });
-writeFileSync(join(units, 'gdrive-demo.service'), `[Service]\nExecStart=${part === 'google' ? at('bin/rclone') : '/usr/bin/rclone'} mount t:${at('remote')} ${mount}${part === 'google' ? ' --exclude /Hidden/**' : ''}\n`);
+writeFileSync(join(units, 'gdrive-demo.service'), `[Service]\nExecStart=${part === 'google' ? at('bin/rclone') : '/usr/bin/rclone'} mount t:${at('remote')} ${mount}${part === 'google' ? ' --exclude /Hidden/**' : part === 'shared' ? ' --drive-shared-with-me --read-only' : ''}\n`);
+// rclone names the records of Shared with me differently, which a local folder can't show. The test's own mount can be
+// written to, so that every refusal is SKDrive's.
+if (part === 'shared') mkdirSync(join(at('cache/vfsMeta/t{ysOIc}'), at('remote')), { recursive: true });
 writeFileSync(join(units, 'gdrive-other.service'), `[Service]\nExecStart=/usr/bin/rclone mount t:${at('remote')} ${at('nowhere')} --cache-dir ${at('cache2')} --vfs-cache-mode full\n`);
 if (part === 'refused') for (const u of ['demo', 'other']) rmSync(join(units, `gdrive-${u}.service`));
 writeFileSync(join(units, 'gdrive-broken.service'), '[Service]\nExecStart=/usr/bin/something else\n');
@@ -329,6 +332,19 @@ try {
     await click('Budget.ods'); await click('Report 2.pdf', 1, KEY.ctrl); await on('Budget.ods'); assert.deepEqual(await items(), ['Policy', 'Download to Desktop', 'Download to…', 'Delete']); assert.equal((await row('Report 2.pdf')).on, 'true', 'both stay selected'); await type(KEY.esc);
   });
   const clear = () => js(`document.getElementById('toasts').replaceChildren()`), key = (key, more = {}) => js(`document.getElementById('list').dispatchEvent(new KeyboardEvent('keydown', { key: arguments[0], bubbles: true, cancelable: true, ...arguments[1] }))`, key, more), same = (a, b) => assert(readFileSync(at(a)).equals(readFileSync(at(b))), `${a} differs from ${b}`);
+  await check('Shared with me can be looked at, opened and downloaded, and never changed', async () => {
+    await until('the list', async () => (await names()).length);
+    assert.deepEqual(await js(`return [...document.querySelectorAll('#drives [data-drive]')].map(b => [b.dataset.drive, !!b.querySelector('.ph-users')])`), [['other', false], ['demo', true]]);
+    await click('Budget.ods'); await says('the panel', panel, /Shared with you[\s\S]*Google’s website/); await shot('s1-shared');
+    assert.match(await panel(), /Download/); assert.doesNotMatch(await panel(), /Rename|Delete|Where to keep|original/);
+    await menuOn('Budget.ods'); assert.match(await menu(), /Open[\s\S]*Download to Desktop/); assert.doesNotMatch(await menu(), /Rename|Delete|Policy/); await shot('s2-menu'); await type(KEY.esc);
+    for (const k of ['Delete', 'F2']) { await js(`document.getElementById('toasts').replaceChildren()`); await key(k); await says(`the reason after ${k}`, said, /Budget.ods wasn’t changed/); }
+    assert.equal(await js(`return document.getElementById('ask').open`), false);
+    // Asked behind the page's back, too.
+    const ask = (command, more) => wd('POST', `/session/${id}/execute/async`, { script: `const done = arguments[2]; window.__TAURI__.core.invoke(arguments[0], arguments[1]).then(() => done('changed'), e => done(e.kind))`, args: [command, { drive: 'demo', path: 'Budget.ods', ...more }] });
+    assert.equal(await ask('delete_item', {}), 'read_only'); assert.equal(await ask('rename_item', { name: 'x.ods' }), 'read_only'); assert(existsSync(at('remote/Budget.ods')));
+    await press('#panel [data-act=save]'); await until('the download', () => existsSync(at('home/Desktop/Budget.ods')));
+  }, 'shared');
   await check('Download copies files and folders whole, keeps what is there, and can be stopped', async () => {
     const desktop = () => readdirSync(at('home/Desktop')).sort(); await clear();
     await click('Report 2.pdf'); await press('#panel [data-act=save]'); await says('done', toasts, 'Downloaded Report 2.pdf to Desktop'); same('home/Desktop/Report 2.pdf', 'remote/Report 2.pdf');
