@@ -1,7 +1,8 @@
 // Drives the real SKDrive window on a hidden display, against a real rclone mount of throwaway
 // local folders. Nothing goes to the internet and no real drive is touched.
 //   cargo build -p skdrive --bins --examples && cargo build -p skdrive-engine --example link && node tests/ui/window.mjs [SCREENSHOT_FOLDER]
-// PART=storage checks the storage choices instead, and PART=google a drive whose own list is out of date.
+// PART=storage checks the storage choices instead, and PART=google a drive whose own list is out of date,
+// and PART=refused having only a drive that SKDrive can't use.
 // The parts can run side by side.
 // Needs rclone, FUSE, weston and WebKitWebDriver, and 21 GB free where temporary files go.
 import { spawn, execFileSync } from 'node:child_process';
@@ -32,6 +33,7 @@ const mount = `"${at('Demo Drive')}" --cache-dir ${at('cache')} --vfs-cache-mode
 writeFileSync(at('bin/rclone'), `#!/bin/sh\necho "$*" >> ${at('asked')}\n[ -e ${at('offline')} ] && { echo 'no such host' >&2; exit 1; }\n[ -e ${at('slow')} ] && sleep 2\nexec /usr/bin/rclone "$@"\n`, { mode: 0o755 });
 writeFileSync(join(units, 'gdrive-demo.service'), `[Service]\nExecStart=${part === 'google' ? at('bin/rclone') : '/usr/bin/rclone'} mount t:${at('remote')} ${mount}${part === 'google' ? ' --exclude /Hidden/**' : ''}\n`);
 writeFileSync(join(units, 'gdrive-other.service'), `[Service]\nExecStart=/usr/bin/rclone mount t:${at('remote')} ${at('nowhere')} --cache-dir ${at('cache2')} --vfs-cache-mode full\n`);
+if (part === 'refused') for (const u of ['demo', 'other']) rmSync(join(units, `gdrive-${u}.service`));
 writeFileSync(join(units, 'gdrive-broken.service'), '[Service]\nExecStart=/usr/bin/something else\n');
 writeFileSync(at('bin/xdg-open'), `#!/bin/sh\ncase "$1" in *.ods) exit 3;; esac\nreadlink /proc/$$/fd/2 > ${at('errors-go-to')}\nps -o pgid= $$ | tr -d ' ' > ${at('group')}; echo $$ >> ${at('group')}\nprintf '%s\\n' "$1" >> ${at('opened')}\n`, { mode: 0o755 });
 // Apps the two Open buttons can use. Each writes down how it was started.
@@ -120,6 +122,10 @@ try {
     await away(); assert.match(await heading(), /demo/i);
   });
   let bg = background();
+  await check('with only a drive it can’t use, it never says that nothing is waiting', async () => {
+    await says('the warning', tray, /^Can’t check uploads\n+Keep the originals for now/); assert.match(await main(), /1 drive can’t be used[\s\S]*Keep the originals/); await shot('r1-refused');
+    await press('#main [data-why]'); await says('the reason', main, /Drives SKDrive can’t use[\s\S]*gdrive-broken/);
+  }, 'refused');
   const kept = (...p) => at('SKDrive Kept', 'Demo Drive', ...p), stored = name => js(`return [...document.querySelectorAll('#rows>div')].find(r=>r.querySelector('[title]').title===arguments[0])?.querySelector('[data-keep]').innerText.trim()`, name);
   const store = (name, text, ms) => until(`${name} is stored as ${text}`, async () => { const s = await stored(name); return text instanceof RegExp ? text.test(s) : s === text; }, ms);
   const said = () => js(`return document.getElementById('toasts').innerText`), menu = () => js(`return document.getElementById('menu').innerText`);

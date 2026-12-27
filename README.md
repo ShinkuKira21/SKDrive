@@ -151,9 +151,16 @@ Unknown and new files aren't kept.
 
 ### Optional extras
 
-- **The top bar icon on GNOME** needs an extension. Install `gnome-shell-extension-status-icons`, sign out and
-  in again, then turn on **Status Icons** in the Extensions app. Other desktops may show the icon by themselves.
-  On Xfce it didn't appear in our test.
+- **The top bar icon on GNOME** needs an extension. Install it, sign out and in again, then turn on
+  **Status Icons** in the Extensions app. Other desktops may show the icon by themselves.
+
+  ```bash
+  # Fedora
+  sudo dnf install gnome-shell-extension-status-icons gnome-extensions-app
+  # Debian
+  sudo apt install gnome-shell-extension-status-icons
+  ```
+
 - **Upload percentages** need [one small extra file](docs/feats/upload-status/design-live-progress.md#turning-it-on)
   beside each mount service, and a recent rclone. Fedora 45's 1.76.1 works. Don't add the file with Debian 13's
   1.60.1, because the drive then won't start.

@@ -37,7 +37,7 @@ step. A list of 5,000 files is about 500 KB, and is sent only when something in 
 | # | Rule | Why |
 | --- | --- | --- |
 | 1 | With no "Checked" for 10 seconds, or no connection, every state becomes Unknown | An old "On Google" could be wrong by now |
-| 2 | A drive that couldn't be read is Unknown, and the others carry on | One bad drive must not hide the rest |
+| 2 | A drive that couldn't be read is Unknown, and the others carry on. One that SKDrive [can't use](design-engine.md) counts too | One bad drive must not hide the rest, and leaving it out would say that nothing is waiting |
 | 3 | If the versions of the link differ, every state is Unknown, and the window says to restart SKDrive | After an update, one half can still be the old one |
 | 4 | A window that reads too slowly is disconnected. It connects again and gets everything afresh | A stuck window must not hold up the scans or the notifications |
 | 5 | If the background program isn't running, the window says so and offers to start it. It doesn't start it unasked | Someone may have turned it off |

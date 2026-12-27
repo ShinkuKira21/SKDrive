@@ -21,6 +21,7 @@ use std::{
 };
 use x11rb::{
     connection::Connection,
+    properties::WmSizeHints,
     protocol::{
         xproto::{
             AtomEnum, ClientMessageEvent, ConnectionExt as _, CreateGCAux, CreateWindowAux, EventMask, ImageFormat, PropMode,
@@ -186,6 +187,8 @@ fn dock(x: &RustConnection, screen: usize, atoms: &Atoms, tray: u32) -> Result<O
     x.change_property8(PropMode::REPLACE, icon, atoms._NET_WM_NAME, atoms.UTF8_STRING, b"SKDrive")?;
     // Version 0, and "show me once I'm taken in".
     x.change_property32(PropMode::REPLACE, icon, atoms._XEMBED_INFO, atoms._XEMBED_INFO, &[0, 1])?;
+    // Xfce takes an icon that names no smallest size to be 1 pixel wide, and hides it.
+    WmSizeHints { min_size: Some((SIZE.into(), SIZE.into())), ..Default::default() }.set_normal_hints(x, icon)?;
     let ask = ClientMessageEvent::new(32, owner, atoms._NET_SYSTEM_TRAY_OPCODE, [x11rb::CURRENT_TIME, REQUEST_DOCK, icon, 0, 0]);
     x.send_event(false, owner, EventMask::NO_EVENT, ask)?;
     Ok(Some(icon))

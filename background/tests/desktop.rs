@@ -394,6 +394,29 @@ fn a_download_is_listed_and_the_list_can_be_cleared() {
     assert!(w.file("up.txt").exists() && w.file("Shared ü/big one.zip").exists());
 }
 
+/// Otherwise the window would say that nothing is waiting, while an upload to that drive runs.
+#[test]
+#[ignore = "needs rclone, FUSE and dbus-daemon"]
+fn a_drive_that_cant_be_used_is_never_left_out() {
+    let mut w = World::new("60s");
+    let unit = w.dir.path().join(".config/systemd/user/gdrive-t.service");
+    let bad = fs::read_to_string(&unit).unwrap().replace("--vfs-cache-mode full", "");
+    fs::write(unit.with_file_name("gdrive-odd.service"), &bad).unwrap();
+    let last = |told: &Told| {
+        told.lock().unwrap().iter().rev().find_map(|(_, m)| match m {
+            Ok(Message::Checked { read, unread }) => Some((read.join(","), unread.join(","))),
+            _ => None,
+        })
+    };
+    w.start();
+    let told = window(&w);
+    until("one good and one bad", 10, || (last(&told)? == ("t".into(), "odd".into())).then_some(()));
+    w.app = None;
+    fs::write(&unit, &bad).unwrap();
+    w.start();
+    until("only bad ones", 10, || (last(&told)? == (String::new(), "odd,t".into())).then_some(()));
+}
+
 type Told = Arc<Mutex<Vec<(Instant, Result<Message, Lost>)>>>;
 
 /// A stand-in for SKDrive's window, which connects again whenever the link is lost.

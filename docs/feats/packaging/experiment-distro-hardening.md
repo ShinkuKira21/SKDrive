@@ -250,6 +250,16 @@ The stand-in was a `local` remote pointing at a folder, with `gdrive:%h/StandInG
 `alias` remote. The Git bundle stood in for the GitHub address. The Xfce and KDE checks were not
 repeated on `179864d`. Both test machines were deleted afterwards to free disk space.
 
+#### After the retest
+
+Fixed on `lanes/distro-hardening` on 27 December 2026, and checked on the development PC only:
+
+- A drive that SKDrive can't use now counts as one that can't be checked. With no other drive, the window
+  says Can't check uploads, and the panel says 1 drive can't be checked.
+- The icon names its smallest size. A GTK 3 tray socket, the kind Xfce uses, asked for 1 by 1 pixel before and
+  32 by 32 after. In a hidden GNOME it still docks and nothing crashed. It hasn't been seen on Xfce itself.
+- The README has both corrections.
+
 ---
 
 *Last updated: 27 December 2026. Author(s): ShinkuKira21.*

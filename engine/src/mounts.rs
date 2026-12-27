@@ -57,6 +57,13 @@ pub struct Problem {
     pub reason: String,
 }
 
+impl Problem {
+    /// The ID its mount would have. Its uploads can't be seen, so it counts as a drive that couldn't be read.
+    pub fn id(&self) -> &str {
+        self.service.strip_prefix("gdrive-").and_then(|s| s.strip_suffix(".service")).unwrap_or(&self.service)
+    }
+}
+
 #[derive(Debug, Default)]
 pub struct Found {
     pub mounts: Vec<Mount>,

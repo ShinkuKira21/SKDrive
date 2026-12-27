@@ -94,6 +94,7 @@ While this program runs, SKDrive's icon shows in the top bar, so it can be seen 
   were added on 27 December 2026, when the maintainer saw the window say Downloading while the icon rested.
 
 - The idle icon is not a promise that a file is on Google. Only the notifications and the window say that.
+- The icon names its smallest size, because Xfce hides one that doesn't.
 - Without the extension or X11 there is no icon, and nothing else changes. SKDrive waits, and the icon
   appears when the extension is turned on.
 
