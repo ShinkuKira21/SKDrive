@@ -188,6 +188,68 @@ installed system updates by itself during the run.
 Not tested: what the Debian list above names, and on Fedora also the uploading notification and
 icon animation, opening a folder in the file explorer, and desktops other than GNOME.
 
+### Retest (27 December 2026)
+
+Retested the fixes on the same two machines. Debian 13 started again from its clean image on
+`50c3e7a`, then was reinstalled over the top from `179864d` for two checks. Fedora 45 started from
+its clean image on `179864d`. Debian has GNOME 48, KDE Plasma and Xfce; Fedora has GNOME 51 only.
+
+**Verdict: the install, upload-state, restart, terminal and removal fixes hold. Two faults remain.**
+With the only drive refused, SKDrive still says No uploads waiting, and the icon is still missing on
+Xfce. No file was lost, and none was shown as On Google before the stand-in had all of it.
+
+#### Fixes
+
+| Check | Before | After | Commit and system |
+| --- | --- | --- | --- |
+| Install by the README | Failed: no packages named | Pass, word for word | `50c3e7a` Debian, `179864d` Fedora |
+| Mount with no cache mode, `off` or `minimal` | Nothing waiting during a running upload | **Partly fixed.** The drive is listed under Drives SKDrive can't use, and comes back with `full`. The status card still says Idle, No uploads waiting (the top bar panel too, on Debian) | `50c3e7a` Debian, `179864d` Fedora (window only) |
+| Remote that is an alias | Nothing waiting and No uploads waiting during a running upload (found on `50c3e7a`) | Pass: Unknown, Can't check uploads, and the journal asks whether it is an alias | `179864d` both |
+| Records folder on rclone 1.60.1 | Not checked | Pass: it exists as soon as a normal mount connects | `179864d` Debian |
+| README's service, rclone killed with SIGKILL during an upload | Restart loop, directory already mounted (found on `50c3e7a`) | Pass: one restart, the upload finishes, checksums match | `179864d` both |
+| README's service: states and reboot | Not in the README | Waiting, Finishing, On Google; mounts after a reboot and resumes | `50c3e7a` Debian, `179864d` Fedora |
+| Open in Terminal with Ptyxis, closed and already open | Opened the home folder | Pass, with a space in the folder name | `179864d` Fedora |
+| `src-tauri/install.sh --remove` | The open window stayed | Pass: closes it. During a slow download it removes nothing and says so | `50c3e7a` Debian, `179864d` Fedora |
+| `background/install.sh --remove` | No autostart file yet | Pass: removes the autostart file too. Kept files stay | `50c3e7a` Debian, `179864d` Fedora |
+| Xfce: starts at sign-in, stays off when turned off, quick sign out and in | Did not start | Pass: one copy, and it works in the new session | `50c3e7a` Debian |
+| One copy after sign-in | | Pass on GNOME and KDE | `50c3e7a` Debian, `179864d` Fedora (GNOME) |
+| Icon steps in the README, GNOME | | Pass on Debian. On Fedora the Extensions app is not installed, see below | `50c3e7a` Debian, `179864d` Fedora |
+| Uploads, rename, delete, four storage choices | | Pass | `50c3e7a` Debian, `179864d` Fedora |
+
+SELinux was enforcing on Fedora, with no denial naming SKDrive, rclone or `fusermount`.
+
+#### Faults still open
+
+- **No uploads waiting with no usable drive.** `drawTray()` in `ui/app.js` and the empty case in
+  `background/src/bin/skdrive-menu/list.rs` treat no drives as nothing waiting. Proposed fix: when
+  every drive is refused, say that uploads can't be checked. The main pane also says No drives
+  found without pointing to the reason in Settings.
+- **No icon on Xfce.** `dock()` in `background/src/tray.rs` sets no minimum size in
+  `WM_NORMAL_HINTS`, so the panel's socket asks for 1 by 1 pixel and Xfce's tray treats the icon as
+  invisible and moves it off screen. A test icon showed on the panel once it set the hint. Proposed
+  fix: set the minimum width and height to the icon size.
+
+#### Packages added by the README's line
+
+| System | Added | Already on the image |
+| --- | --- | --- |
+| Debian 13 | `curl libwebkit2gtk-4.1-dev pkg-config rclone` | `build-essential git fuse3` |
+| Fedora 45 | `cargo webkit2gtk4.1-devel rclone` (with `rust` and `gcc`) | `git-core pkgconf-pkg-config` |
+
+#### README corrections
+
+1. Fedora 45 has no Extensions app, and `gnome-shell-extension-status-icons` does not bring it. Add
+   `sudo dnf install gnome-shell-extension-status-icons gnome-extensions-app`.
+2. Give the Debian command for the icon too:
+   `sudo apt install gnome-shell-extension-status-icons`. It brings the Extensions app.
+
+#### Limitations
+
+The stand-in was a `local` remote pointing at a folder, with `gdrive:%h/StandInGoogle` in place of
+`gdrive:` in the README's service, so nothing was tested against Google. The alias case used an
+`alias` remote. The Git bundle stood in for the GitHub address. The Xfce and KDE checks were not
+repeated on `179864d`. Both test machines were deleted afterwards to free disk space.
+
 ---
 
 *Last updated: 27 December 2026. Author(s): ShinkuKira21.*
