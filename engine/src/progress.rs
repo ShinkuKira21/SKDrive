@@ -29,9 +29,11 @@ pub enum Progress {
     },
     /// The upload failed this many times and rclone will try again (rule 6).
     Retrying { tries: u32 },
+    /// An app is reading it from Google (rule 10).
+    Downloading { percent: Option<u8>, seconds_left: Option<u64> },
 }
 
-#[derive(Deserialize)]
+#[derive(Default, Deserialize)]
 struct Queue {
     queue: Vec<Queued>,
 }
@@ -66,13 +68,11 @@ struct Transfer {
     dst_fs: Option<String>,
 }
 
-/// Progress for the files in `files` that are waiting (rule 2), keyed by path. Files with
-/// nothing to add are left out, and so is everything when rclone can't be asked (rule 7).
+/// Progress for the files in `files` that are waiting (rule 2), and for downloads (rule 10), keyed
+/// by path. Files with nothing to add are left out, and so is everything when rclone can't be asked (rule 7).
 pub fn of(files: &Scan, socket: &Path) -> BTreeMap<String, Progress> {
-    if !files.values().any(|f| f.state == State::Waiting) {
-        return BTreeMap::new();
-    }
-    let ask = || Ok::<_, io::Error>((call::<Queue>(socket, "vfs/queue")?, call::<Stats>(socket, "core/stats")?));
+    let queue = || if files.values().any(|f| f.state == State::Waiting) { call(socket, "vfs/queue") } else { Ok(Queue::default()) };
+    let ask = || Ok::<_, io::Error>((queue()?, call::<Stats>(socket, "core/stats")?));
     ask().map(|(q, s)| combine(files, q, &s)).unwrap_or_default()
 }
 
@@ -85,7 +85,13 @@ fn combine(files: &Scan, queue: Queue, stats: &Stats) -> BTreeMap<String, Progre
         }
     }
     let waiting = |q: &Queued| files.get(&q.name).is_some_and(|f| f.state == State::Waiting);
-    queue
+    // Anything but On Google has, or may have, an upload on its way.
+    let still = |t: &&Transfer| t.dst_fs.is_none() && files.get(&t.name).is_none_or(|f| f.state == State::OnGoogle);
+    let downloads = stats.transferring.iter().filter(still).map(|t| {
+        let (percent, _, seconds_left) = figures(t);
+        (t.name.clone(), Progress::Downloading { percent, seconds_left })
+    });
+    let uploads = queue
         .queue
         .into_iter()
         .filter(waiting)
@@ -96,22 +102,27 @@ fn combine(files: &Scan, queue: Queue, stats: &Stats) -> BTreeMap<String, Progre
                 (false, tries) => Progress::Retrying { tries },
             };
             Some((q.name, progress))
-        })
-        .collect()
+        });
+    downloads.chain(uploads).collect()
 }
 
 fn uploading(t: Option<&Transfer>) -> Progress {
     let Some(t) = t else {
         return Progress::Uploading { percent: None, sent: 0, speed: None, seconds_left: None };
     };
-    let (size, sent) = (t.size.max(0) as u64, t.bytes.max(0) as u64);
+    let (percent, speed, seconds_left) = figures(t);
+    Progress::Uploading { percent, sent: t.bytes.max(0) as u64, speed, seconds_left }
+}
+
+/// The percentage (rule 3), the speed and the seconds left (rule 4).
+fn figures(t: &Transfer) -> (Option<u8>, Option<f64>, Option<u64>) {
+    let (size, moved) = (t.size.max(0) as u64, t.bytes.max(0) as u64);
     let speed = t.speed_avg.filter(|s| s.is_finite() && *s > 0.0);
-    Progress::Uploading {
-        percent: (size > 0).then(|| (u128::from(sent) * 100 / u128::from(size)).min(99) as u8),
-        sent,
+    (
+        (size > 0).then(|| (u128::from(moved) * 100 / u128::from(size)).min(99) as u8),
         speed,
-        seconds_left: speed.filter(|_| size > 0).map(|s| (size.saturating_sub(sent) as f64 / s).ceil() as u64),
-    }
+        speed.filter(|_| size > 0).map(|s| (size.saturating_sub(moved) as f64 / s).ceil() as u64),
+    )
 }
 
 /// Rule 9: only ever called with the two read-only questions above.
@@ -176,7 +187,21 @@ mod tests {
         assert_eq!(show(W, UP, r#"{"name":"f","size":60,"bytes":60,"speedAvg":6}"#), up(Some(99), 60, Some(6.0), Some(0)));
         assert_eq!(show(W, r#"{"name":"f","uploading":false,"tries":3}"#, ""), Some(Progress::Retrying { tries: 3 }));
         assert_eq!(show(W, "", r#"{"name":"f","size":60,"bytes":30}"#), None);
-        assert_eq!(show(State::OnGoogle, UP, r#"{"name":"f","size":60,"bytes":60}"#), None);
+        assert_eq!(show(State::OnGoogle, UP, r#"{"name":"f","size":60,"bytes":60,"dstFs":"g:"}"#), None);
+    }
+
+    #[test]
+    fn rule_10_only_a_file_with_no_upload_on_its_way_is_a_download() {
+        const HALF: &str = r#"{"name":"f","size":60,"bytes":30,"speedAvg":6}"#;
+        let down = Some(Progress::Downloading { percent: Some(50), seconds_left: Some(5) });
+        assert_eq!(show(State::OnGoogle, "", HALF), down);
+        assert_eq!(show(State::OnGoogle, "", r#"{"name":"f","size":60,"bytes":30,"dstFs":"g:"}"#), None);
+        for s in [State::Waiting, State::Finishing, State::Unknown] {
+            assert_eq!(show(s, "", HALF), None);
+        }
+        // Its record may not be written yet.
+        let stats = serde_json::from_str(&format!(r#"{{"transferring":[{HALF}]}}"#)).unwrap();
+        assert_eq!(combine(&Scan::new(), Queue::default(), &stats).remove("f"), down);
     }
 
     #[test]

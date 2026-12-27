@@ -108,6 +108,11 @@ impl Tracker {
         self.history.iter().filter(move |f| listed.insert((&f.mount, &f.path)))
     }
 
+    /// Forgets what finished up to that time. Files still being followed stay.
+    pub fn clear(&mut self, until: u64) {
+        self.history.retain(|f| f.at > until);
+    }
+
     /// Compare a complete scan with the files being followed. Returns what has just finished, and
     /// whether anything that gets saved has changed.
     pub fn update(&mut self, mount: &str, scan: &Scan, now: Instant, at: u64) -> (Vec<Finished>, bool) {

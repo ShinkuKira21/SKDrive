@@ -4,6 +4,7 @@
 //! Rule numbers here refer to docs/feats/upload-status/design-window-link.md.
 use crate::{
     buffer::Scan,
+    downloads::Downloaded,
     here::Past,
     keep::{DriveView, Place},
     progress::Progress,
@@ -29,7 +30,7 @@ use std::{
 };
 
 /// Raise this when a message changes in a way an older window would misread (rule 3).
-pub const VERSION: u32 = 4;
+pub const VERSION: u32 = 5;
 /// Rule 1.
 pub const SILENCE: Duration = Duration::from_secs(10);
 /// Rule 4: how many messages a window may be behind.
@@ -54,6 +55,8 @@ pub enum Message {
     Place { place: Place },
     /// Newest first.
     Finished { files: Vec<Past> },
+    /// Newest first.
+    Downloaded { files: Vec<Downloaded> },
     /// Sent after every scan. A drive in neither list is no longer watched.
     Checked { read: Vec<String>, unread: Vec<String> },
 }
@@ -148,10 +151,15 @@ impl Server {
         }
     }
 
+    /// Downloads that ended. Call it before `show`.
+    pub fn show_downloaded(&self, files: Vec<Downloaded>) {
+        lock(&self.shared).update("downloaded".into(), &Message::Downloaded { files });
+    }
+
     /// Call this after every scan, about every 3 seconds.
     pub fn show(&self, look: Look, finished: Vec<Past>) {
         let mut s = lock(&self.shared);
-        let watched = |key: &str| key == "finished" || key == "place" || look.iter().any(|(id, _)| key[2..] == **id);
+        let watched = |key: &str| ["finished", "downloaded", "place"].contains(&key) || look.iter().any(|(id, _)| key[2..] == **id);
         s.current.retain(|key, _| watched(key));
         let (mut read, mut unread) = (vec![], vec![]);
         for (id, seen) in look {
@@ -361,7 +369,7 @@ mod tests {
             ("{\"type\":\"hello\",\"version\":999}\n", Lost::OtherVersion),
             ("{\"type\":\"checked\",\"read\":[],\"unread\":[]}\n", Lost::Silent),
             ("nonsense\n", Lost::Silent),
-            ("{\"type\":\"hello\",\"version\":4}\n{\"type\":\"new\"}\n", Lost::Silent),
+            ("{\"type\":\"hello\",\"version\":5}\n{\"type\":\"new\"}\n", Lost::Silent),
         ] {
             let d = tempfile::tempdir().unwrap();
             let at = d.path().join("s");

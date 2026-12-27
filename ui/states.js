@@ -9,7 +9,7 @@ const parents = path => {
 };
 
 export class Picture {
-  constructor() { this.link = 'connecting'; this.finished = []; this.drives = new Map(); this.kept = new Map(); this.place = null; }
+  constructor() { this.link = 'connecting'; this.finished = []; this.downloaded = []; this.drives = new Map(); this.kept = new Map(); this.place = null; }
 
   #drive(id) {
     if (!this.drives.has(id)) this.drives.set(id, { files: {}, live: {}, folders: new Map(), reads: [0, 0], read: null });
@@ -17,7 +17,7 @@ export class Picture {
   }
 
   /** Rule 1: once the link is gone, nothing it said is still believed. */
-  lost(why) { this.link = why; this.finished = []; this.drives.clear(); this.kept.clear(); this.place = null; }
+  lost(why) { this.link = why; this.finished = []; this.downloaded = []; this.drives.clear(); this.kept.clear(); this.place = null; }
 
   /** `checks` counts the scans reported so far. */
   apply(m, checks) {
@@ -35,6 +35,7 @@ export class Picture {
       }
     } else if (m.type === 'progress') this.#drive(m.drive).live = m.files;
     else if (m.type === 'finished') this.finished = m.files;
+    else if (m.type === 'downloaded') this.downloaded = m.files;
     else if (m.type === 'place') this.place = m.place;
     else if (m.type === 'kept') {
       const folders = new Map();
@@ -117,6 +118,17 @@ export class Picture {
       drive: f.mount, path: f.path, size: f.size, at: f.at,
       outcome: f.outcome !== 'on_google' ? 'unconfirmed' : f.here === 'yes' ? 'on_google' : f.here === 'gone' ? 'gone' : 'unchecked',
     }));
+  }
+
+  /** Files that apps are reading from the drives now, and downloads that ended, newest first. */
+  downloads() {
+    const now = [];
+    for (const [drive, d] of this.drives) {
+      if (d.read === false) continue;
+      for (const [path, p] of Object.entries(d.live)) if (p.kind === 'downloading') now.push({ drive, path, size: Object.hasOwn(d.files, path) ? d.files[path].size : 0, percent: p.percent });
+    }
+    const ended = this.downloaded.filter(f => !now.some(n => n.drive === f.mount && n.path === f.path));
+    return { now, ended: ended.map(f => ({ drive: f.mount, path: f.path, size: f.size, at: f.at, outcome: 'downloaded' })) };
   }
 
   /** Everything that isn't finished, for Transfers. `unread` counts drives that can't be checked. */

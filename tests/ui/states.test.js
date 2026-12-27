@@ -143,3 +143,20 @@ test('a storage choice covers what is inside it, and says how far it has got', (
   p.lost('lost');
   assert.deepEqual(p.storage('d', 'k/a'), { policy: null });
 });
+
+test('downloads by any app are listed, and one that starts again is not also listed as ended', () => {
+  const p = new Picture();
+  p.apply({ type: 'files', drive: 'd', files: { a: { state: 'on_google', size: 9 }, up: { state: 'waiting', size: 5 } } }, 1);
+  p.apply({ type: 'progress', drive: 'd', files: { a: { kind: 'downloading', percent: 40, seconds_left: 3 }, new: { kind: 'downloading', percent: null, seconds_left: null }, up: { kind: 'uploading', percent: 1, sent: 1 } } }, 1);
+  p.apply({ type: 'downloaded', files: [{ mount: 'd', path: 'b', size: 2, at: 7 }, { mount: 'd', path: 'a', size: 9, at: 3 }] }, 1);
+  p.apply({ type: 'checked', read: ['d'], unread: [] }, 1);
+  assert.deepEqual(p.downloads(), {
+    now: [{ drive: 'd', path: 'a', size: 9, percent: 40 }, { drive: 'd', path: 'new', size: 0, percent: null }],
+    ended: [{ drive: 'd', path: 'b', size: 2, at: 7, outcome: 'downloaded' }],
+  });
+  // It says nothing about uploads: the file is as much on Google as before.
+  assert.equal(p.file('d', 'a', 0).is, 'on_google');
+  assert.equal(p.transfers().count, 1);
+  p.lost('lost');
+  assert.deepEqual(p.downloads(), { now: [], ended: [] });
+});

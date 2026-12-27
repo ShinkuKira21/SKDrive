@@ -8,6 +8,7 @@ use skdrive_engine::{
     keep::Doing,
     link::{follow, socket_in, Lost, Message},
     policy::Policy,
+    progress::Progress,
 };
 use std::{
     collections::HashMap,
@@ -107,6 +108,9 @@ fn until<T>(what: &str, secs: u64, mut check: impl FnMut() -> Option<T>) -> T {
 
 impl World {
     fn new(write_back: &str) -> Self {
+        Self::with(write_back, &[])
+    }
+    fn with(write_back: &str, more: &[&str]) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let p = dir.path();
         for d in ["remote", "mnt", "cache", ".config/systemd/user"] {
@@ -148,6 +152,7 @@ impl World {
             .args(["--vfs-cache-mode", "full", "--vfs-write-back", write_back])
             // Google's changes reach a real mount within a minute. A local folder's would take five.
             .args(["--dir-cache-time", "1s", "--attr-timeout", "100ms"])
+            .args(more)
             .spawn()
             .unwrap();
         let world = Self { app: None, rclone: Some(Stop(rclone)), seen, desktop, _bus: Stop(bus), address, dir };
@@ -324,6 +329,66 @@ fn a_lost_drive_is_reported_once() {
     w.wait_for("Can't check uploads", 45);
     sleep(Duration::from_secs(7));
     assert_eq!((w.count("Can't check uploads"), w.count(DONE)), (1, 0));
+}
+
+#[test]
+#[ignore = "needs rclone, FUSE and dbus-daemon"]
+fn a_download_is_listed_and_the_list_can_be_cleared() {
+    let socket = tempfile::tempdir().unwrap();
+    let rc = format!("unix://{}/rclone.sock", socket.path().display());
+    let mut w = World::with("1s", &["--bwlimit", "2M", "--rc", "--rc-no-auth", "--rc-addr", &rc]);
+    let run = w.dir.path().join("run");
+    fs::create_dir_all(run.join("gdrive-t")).unwrap();
+    std::os::unix::fs::symlink(socket.path().join("rclone.sock"), run.join("gdrive-t/rclone.sock")).unwrap();
+    fs::create_dir_all(w.dir.path().join("remote/Shared ü")).unwrap();
+    let bytes: Vec<u8> = (0..24_000_000u32).map(|n| (n % 251) as u8).collect();
+    fs::write(w.dir.path().join("remote/Shared ü/big one.zip"), &bytes).unwrap();
+    w.start();
+    let told = window(&w);
+    let ended = || {
+        let told = told.lock().unwrap();
+        let of = |pick: fn(&Message) -> Option<Vec<String>>| told.iter().rev().find_map(|(_, m)| pick(m.as_ref().ok()?)).unwrap_or_default();
+        let down = of(|m| if let Message::Downloaded { files } = m { Some(files.iter().map(|d| d.path.clone()).collect()) } else { None });
+        let up = of(|m| if let Message::Finished { files } = m { Some(files.iter().map(|p| p.file.path.clone()).collect()) } else { None });
+        (down, up)
+    };
+    let percents = || -> Vec<u8> {
+        let told = told.lock().unwrap();
+        let at = |m: &Message| match m {
+            Message::Progress { files, .. } => match files.get("Shared ü/big one.zip") {
+                Some(Progress::Downloading { percent, .. }) => *percent,
+                _ => None,
+            },
+            _ => None,
+        };
+        told.iter().filter_map(|(_, m)| at(m.as_ref().ok()?)).collect()
+    };
+    fs::write(w.file("up.txt"), b"mine").unwrap();
+    until("the upload to be listed", 20, || (ended().1 == ["up.txt"]).then_some(()));
+
+    // Read by another app, not by SKDrive.
+    let copy = w.dir.path().join("copy.zip");
+    assert!(Command::new("cp").arg(w.file("Shared ü/big one.zip")).arg(&copy).status().unwrap().success());
+    until("the download to be listed", 10, || (ended().0 == ["Shared ü/big one.zip"]).then_some(()));
+    assert_eq!(fs::read(copy).unwrap(), bytes);
+    let seen = percents();
+    assert!(seen.len() >= 2 && seen.is_sorted() && seen[0] < 100, "{seen:?}");
+    // It was never called an upload, and nobody was told that it uploaded.
+    assert_eq!((ended().1, w.count(DONE)), (vec!["up.txt".to_string()], 1));
+
+    let clear = |until| ask::ask(&ask::socket_in(&run), &Question::ClearEnded { until }).unwrap();
+    clear(1);
+    sleep(Duration::from_secs(4));
+    assert_eq!((ended().0.len(), ended().1.len()), (1, 1));
+    assert!(matches!(clear(u64::MAX), ask::Answer::Done { .. }));
+    until("the empty list", 3, || (ended() == (vec![], vec![])).then_some(()));
+    // Still empty after a restart, and the files are untouched.
+    w.app = None;
+    told.lock().unwrap().clear();
+    w.start();
+    until("the first check", 8, || told.lock().unwrap().iter().any(|(_, m)| matches!(m, Ok(Message::Checked { .. }))).then_some(()));
+    assert_eq!(ended(), (vec![], vec![]));
+    assert!(w.file("up.txt").exists() && w.file("Shared ü/big one.zip").exists());
 }
 
 type Told = Arc<Mutex<Vec<(Instant, Result<Message, Lost>)>>>;

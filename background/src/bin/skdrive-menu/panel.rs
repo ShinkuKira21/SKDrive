@@ -2,10 +2,11 @@
 use crate::list::{place, words, Is, Picture, Row, Shown, Tone};
 use gtk::{gdk, gdk_pixbuf, gio, glib, pango, prelude::*};
 use skdrive_engine::{
+    ask::{self, Question},
     link::{follow, socket_in},
     mounts::{discover, Folders},
 };
-use std::{collections::HashMap, io::Cursor, path::Path, sync::mpsc, thread, time::Duration};
+use std::{cell::Cell, collections::HashMap, io::Cursor, path::Path, rc::Rc, sync::mpsc, thread, time::Duration};
 
 pub const WIDTH: i32 = 340;
 const LIST_HEIGHT: i32 = 320;
@@ -46,7 +47,8 @@ fn dress(dark: bool) {
         progressbar progress {{ background: {accent}; }}
         .open {{ background: {raised}; color: {ink}; border: 1px solid {line}; border-radius: 6px; padding: 6px; box-shadow: none; text-shadow: none; }}
         .open:hover, .open:active {{ background: {hover}; }}
-        .open:focus {{ outline: 1px solid {accent}; outline-offset: -3px; }}"
+        .open:focus {{ outline: 1px solid {accent}; outline-offset: -3px; }}
+        .clear {{ font-size: smaller; padding: 3px 10px; }}"
     );
     let look = gtk::CssProvider::new();
     if let (Ok(()), Some(screen)) = (look.load_from_data(css.as_bytes()), gdk::Screen::default()) {
@@ -108,7 +110,7 @@ fn draw_row(row: &Row, labels: &Labels) -> gtk::Box {
     folder.set_ellipsize(pango::EllipsizeMode::Start);
     middle.add(&folder);
     let percent = match row.is {
-        Is::Uploading { percent, .. } => percent,
+        Is::Uploading { percent, .. } | Is::Downloading { percent, .. } => percent,
         Is::Finishing => Some(100),
         _ => None,
     };
@@ -119,6 +121,8 @@ fn draw_row(row: &Row, labels: &Labels) -> gtk::Box {
     }
     let (sign, colour) = match row.is {
         Is::Uploading { .. } | Is::Finishing => ("go-up-symbolic", "accent"),
+        Is::Downloading { .. } => ("go-down-symbolic", "accent"),
+        Is::Downloaded(_) => ("folder-download-symbolic", "mute"),
         Is::Waiting => ("document-open-recent-symbolic", "mute"),
         Is::OnGoogle(_) => ("object-select-symbolic", "good"),
         Is::NotChecked(_) => ("dialog-question-symbolic", "mute"),
@@ -158,6 +162,14 @@ pub fn build() -> gtk::Box {
     let top = text("", &["small"]);
     beside.add(&top);
     head.pack_start(&beside, true, true, 0);
+    let clear = gtk::Button::with_label("Clear");
+    clear.set_valign(gtk::Align::Center);
+    clear.set_tooltip_text(Some("Clear what has ended from the list. Your files stay where they are."));
+    clear.style_context().add_class("open");
+    clear.style_context().add_class("clear");
+    // Shown only while there is something to clear.
+    clear.set_no_show_all(true);
+    head.add(&clear);
     all.add(&head);
     let line = || {
         let l = gtk::Box::new(gtk::Orientation::Horizontal, 0);
@@ -193,6 +205,15 @@ pub fn build() -> gtk::Box {
         let _ = tell.send(Err(lost));
         thread::sleep(AGAIN);
     });
+    let ended = Rc::new(Cell::new(None));
+    let (upto, asked) = (ended.clone(), ask::socket_in(Path::new(&folders.runtime)));
+    clear.connect_clicked(move |_| {
+        if let Some(until) = upto.get() {
+            let at = asked.clone();
+            // The emptier list comes over the link. If nobody answers, the list stays as it is.
+            thread::spawn(move || ask::ask(&at, &Question::ClearEnded { until }));
+        }
+    });
     let mut picture = Picture::default();
     let mut last = picture.shown();
     draw(&last, &labels, &top, &list);
@@ -206,6 +227,8 @@ pub fn build() -> gtk::Box {
         let now = picture.shown();
         if now != last {
             draw(&now, &labels, &top, &list);
+            ended.set(now.ended);
+            clear.set_visible(now.ended.is_some());
             last = now;
         }
         glib::ControlFlow::Continue
@@ -225,7 +248,7 @@ fn draw(shown: &Shown, labels: &Labels, top: &gtk::Label, list: &gtk::Box) {
         list.add(&draw_row(row, labels));
     }
     if shown.rows.is_empty() && shown.tone == Tone::Quiet {
-        let none = text("Files you copy into a drive show here.", &["mute"]);
+        let none = text("Uploads and downloads show here.", &["mute"]);
         none.set_xalign(0.5);
         list.pack_start(&none, true, true, 0);
     }
