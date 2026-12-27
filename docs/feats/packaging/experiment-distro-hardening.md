@@ -62,7 +62,131 @@ A file shown as On Google before it is there fails the system, whatever else wor
 
 ## Results
 
-None yet.
+### Debian 13 (27 December 2026)
+
+Tested the public `master` (`fd96067`) on Debian 13.7: GNOME 48 in full, KDE Plasma and Xfce
+briefly. The public `master` does not yet have the fix that shows Finishing until the engine's
+second look, so it says On Google on the first look.
+
+**Verdict: works with changes on GNOME and KDE Plasma. On Xfce it does not start at sign-in
+without a code change. It does not work from the README alone.** No file was shown as On Google
+before the stand-in folder held all of it (compared by checksum).
+
+| Part | Result | Evidence | Cause and proposed fix |
+| --- | --- | --- | --- |
+| 1. Install by the README | **Fail** | `cargo`, `curl`, `pkg-config` and the GLib, GTK and WebKitGTK development files were missing, one build error at a time. The WebKitGTK runtime is already installed, so a reader may think that need is met | The README names no packages. List them |
+| 2. Uploads, with the README's mount command | **Fail** | With no `--vfs-cache-mode`, a running upload (8 of 12 MB arrived) showed **Nothing waiting** and **No uploads waiting** | rclone then keeps no records (`engine/src/engine.rs:43` reads that as nothing buffered). The README must give `--vfs-cache-mode full` (`writes` was not tried). `parse_unit` (`engine/src/mounts.rs:158`) should report a mount without a write cache as a problem, so its files say Unknown |
+| 2. Uploads, with a write cache | Pass | Waiting, then On Google, for one file, several, spaces and accents, an empty file, a failing destination, a rewrite part-way, rclone killed part-way and a reboot part-way. With rclone 1.76.1: Waiting, Uploading with a percentage, On Google | |
+| 2. Percentages, as the README links | **Fail** with Debian's rclone 1.60.1 | The added file stops the mount from starting: `Failed to start remote control: ... unknown port`. SKDrive said the drive can't be reached | 1.60.1 can't listen on a Unix socket; rclone's changelog adds that to its servers in 1.61.0. State a minimum rclone version beside the file, and test which one it is |
+| 3. Window | Pass | Browse, open a text file, open a terminal, rename and delete (both matched the stand-in), download, all four storage choices, new files kept | |
+| 4. Notifications, icon and panel | Pass after one added package | Notifications work. Without the extension there is no icon and nothing says why. With it: icon, upload animation, panel, menu, Open and Exit | Debian ships it as `gnome-shell-extension-status-icons`, and it needs enabling and a new sign-in |
+| 5. Restart | Pass on GNOME and KDE, **fail** on Xfce | On Xfce the service stayed inactive after sign-in although `install.sh` said it would start. The window said Unknown, and **Turn it on** started it | `graphical-session.target` is never active on Xfce, and the service is only `WantedBy` it (`background/skdrive-background.service:13`). Add a fallback, for example an XDG autostart entry that starts the unit if it is enabled |
+| 6. Update and remove | Pass for the background program, **fail** for an open window | One copy after reinstalling; an update kept it off after it was turned off in Settings; `--remove` stopped it. A window that was open kept running. Records and kept files stay | `src-tauri/install.sh:15` only deletes files. Close the window, or say to |
+
+| Desktop | Window | Notifications | Top bar icon | Starts at sign-in |
+| --- | --- | --- | --- | --- |
+| GNOME | Pass | Pass | Pass with the extension | Pass |
+| KDE Plasma | Pass | Pass (the "uploading" one was seen) | Pass | Pass |
+| Xfce | Pass | Pass | **Not visible**: the panel lists it as known but did not draw it, cause not found | **Fail** |
+
+#### Packages
+
+| For | Debian 13 |
+| --- | --- |
+| Building | `build-essential git curl pkg-config libwebkit2gtk-4.1-dev` (which brings the GTK and GLib development files). The test image already had `build-essential` and `git` |
+| Rust | From [rustup](https://rustup.rs). Debian's `rustc` 1.85.1 can't build the locked dependencies, some of which need at least 1.97, so a `.deb` can't be built with Debian's own Rust |
+| Running | `rclone` and `fuse3`. Percentages need a newer rclone than Debian's |
+| GNOME icon | `gnome-shell-extension-status-icons` |
+
+#### README changes needed
+
+1. List the packages above for Debian, and say that Rust must be recent.
+2. Give a whole example of the mount service, with `--vfs-cache-mode full`, `[Install]`
+   `WantedBy=default.target` and the command that enables it. Say that without a write cache
+   SKDrive can't follow uploads.
+3. Say which rclone version percentages need.
+4. Name the GNOME extension's package and how to enable it.
+5. Say that kept files need more than 20 GB free. With less, SKDrive says there is no room.
+6. Say to close the window before `--remove`, and what stays behind.
+7. Until it is fixed, say that Xfce does not start the background program at sign-in.
+
+#### How it was tested, and what was not
+
+The stand-in for Google was an rclone remote of type `local` on an ordinary folder, slowed with
+`--bwlimit` so that states could be seen. The virtual machine started from a copy of a clean system
+disk. Settings left over from the machine it was copied from were removed, and its partition was
+grown from 20 GB to 36 GB so that SKDrive had room to keep files.
+
+Not tested: Google sign-in, real Google errors, quotas, Google Docs, shortcuts and the delete
+check for them; more than one drive; a buffer on a second disk; opening a file that no app
+handles; files changed on the website or another device; the 30 days running out; the finished
+notification on KDE; clicking the panel and menu on Xfce; the status icons package without the
+other GNOME extensions installed; Ubuntu (Fedora is below).
+
+### Fedora 45 (27 December 2026)
+
+Tested the same public `master` (`fd96067`) on Fedora 45 Workstation: GNOME 51.1 on Wayland,
+SELinux enforcing. No other desktop was installed. The public `master` has the same README as in
+the Debian test, so its faults were expected to repeat.
+
+**Verdict: works with changes. It does not work from the README alone.** It needs fewer changes
+than Debian, and has one new fault: Open in Terminal opens the home folder. No file was shown as
+On Google before the stand-in folder held all of it.
+
+| Part | Result | Evidence | Cause and proposed fix |
+| --- | --- | --- | --- |
+| 1. Install by the README | **Fail** | `cargo` was missing, then the GLib development files | As on Debian: the README names no packages. Two are enough here |
+| 2. Uploads, with the README's mount command | **Fail** | With no `--vfs-cache-mode`, a running upload (2.6 of 6.3 MB arrived) showed **Nothing waiting** and **No uploads waiting** | As on Debian |
+| 2. Uploads, with a write cache | Pass | Waiting, then On Google, for one file, several, spaces and accents, an empty file, a failing destination, a rewrite part-way, rclone killed part-way and a reboot part-way. Checksums matched | |
+| 2. Percentages, as the README links | Pass | Fedora's rclone 1.76.1 made the socket, and SKDrive showed Uploading with a percentage | |
+| 3. Window | **Fail** for Open in Terminal, otherwise pass | Browse, open a text file, rename and delete (both matched the stand-in), download, all four storage choices, new files kept or Cloud only. Open in Terminal opened Ptyxis in the home folder, not the folder shown | Ptyxis's app entry has `X-TerminalArgDir=--working-directory`, so `terminal_args` returns that flag alone (`src-tauri/src/apps.rs:191`) and never reaches its Ptyxis branch (line 196), which adds `--new-window`. Ptyxis ignores the folder without it; with it, the terminal opened in the right folder. Check for Ptyxis first, and add that entry line to the test |
+| 4. Notifications, icon and panel | Pass after one added package | The finished notification, icon, panel, menu, Open and Exit. Without the extension there is no icon and nothing says why | Fedora ships it as `gnome-shell-extension-status-icons`, and it needs a new sign-in and enabling |
+| 5. Restart | Pass | The background program and the icon came back at sign-in, and an interrupted upload finished | |
+| 6. Update and remove | Pass for the background program, **fail** for an open window | An update kept it off after it was turned off in Settings; `--remove` stopped it. A window that was open kept running. The kept files stay | As on Debian |
+
+| Desktop | Window | Notifications | Top bar icon | Starts at sign-in |
+| --- | --- | --- | --- | --- |
+| GNOME 51 | Pass except Open in Terminal | Pass | Pass with the extension | Pass |
+
+**SELinux:** no denial named SKDrive, rclone or `fusermount`. The only denials were from the
+sign-in screen (`gdm`), and they were there before SKDrive was installed.
+
+#### Packages
+
+| For | Fedora 45 |
+| --- | --- |
+| Building | `cargo webkit2gtk4.1-devel` (which bring `rust`, `gcc` and the GTK and GLib development files). The test image already had `git`, `curl` and `pkgconf-pkg-config` |
+| Rust | Fedora's own 1.100.1 builds it. rustup is not needed |
+| Running | `rclone`. Fedora's 1.76.1 works with percentages |
+| GNOME icon | `gnome-shell-extension-status-icons` |
+
+#### Compared with Debian 13
+
+| | Debian 13 | Fedora 45 |
+| --- | --- | --- |
+| Packages to build | `build-essential git curl pkg-config libwebkit2gtk-4.1-dev` | `cargo webkit2gtk4.1-devel`, with `git curl pkgconf-pkg-config` if missing |
+| Where Rust comes from | rustup | Fedora |
+| Distribution's Rust | Too old (1.85.1) | New enough (1.100.1) |
+| Distribution's rclone | 1.60.1: the percentages file stops the mount | 1.76.1: percentages work |
+| README mount command | Nothing waiting during an upload | The same |
+| Open in Terminal | Pass | **Fail** with Ptyxis |
+| GNOME icon | Needs the extension | The same |
+| Window left open by `--remove` | Yes | The same |
+
+For Fedora, the README needs the package line above, the same whole mount example, the extension's
+package and the note about closing the window. It needs no Rust or rclone version warning on
+Fedora 45.
+
+#### How it was tested, and what was not
+
+As on Debian, with the same stand-in. The virtual machine started from a copy of a clean system
+disk, grown from 30 GB to 36 GB. A leftover build folder setting and disk entry from the machine it
+was copied from were removed. That image had all GNOME extensions switched off after a GNOME Shell
+crash during its first setup; they were switched back on before the icon test. Fedora's Software app
+installed system updates by itself during the run.
+
+Not tested: what the Debian list above names, and on Fedora also the uploading notification and
+icon animation, opening a folder in the file explorer, and desktops other than GNOME.
 
 ---
 
