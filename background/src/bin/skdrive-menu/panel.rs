@@ -1,4 +1,5 @@
 //! The panel of uploads: see "The panel" in docs/feats/upload-status/design-notifications.md.
+use crate::strip::{Ask, Strip};
 use crate::list::{place, words, Is, Picture, Row, Shown, Tone};
 use gtk::{gdk, gdk_pixbuf, gio, glib, pango, prelude::*};
 use skdrive_engine::{
@@ -8,7 +9,7 @@ use skdrive_engine::{
 };
 use std::{cell::Cell, collections::HashMap, io::Cursor, path::Path, rc::Rc, sync::mpsc, thread, time::Duration};
 
-pub const WIDTH: i32 = 340;
+pub const WIDTH: i32 = 360;
 const LIST_HEIGHT: i32 = 320;
 const AGAIN: Duration = Duration::from_secs(1);
 const REDRAW: Duration = Duration::from_millis(100);
@@ -48,7 +49,11 @@ fn dress(dark: bool) {
         .open {{ background: {raised}; color: {ink}; border: 1px solid {line}; border-radius: 6px; padding: 6px; box-shadow: none; text-shadow: none; }}
         .open:hover, .open:active {{ background: {hover}; }}
         .open:focus {{ outline: 1px solid {accent}; outline-offset: -3px; }}
-        .clear {{ font-size: smaller; padding: 3px 10px; }}"
+        .clear {{ font-size: smaller; padding: 3px 10px; }}
+        .strip {{ background: {raised}; padding: 8px 12px; }}
+        .cancel {{ background: none; color: {mute}; border: none; border-radius: 6px; padding: 4px; min-width: 16px; min-height: 16px; box-shadow: none; text-shadow: none; }}
+        .cancel:hover, .cancel:active {{ background: {hover}; color: {ink}; }}
+        .cancel:focus {{ outline: 1px solid {accent}; outline-offset: -2px; }}"
     );
     let look = gtk::CssProvider::new();
     if let (Ok(()), Some(screen)) = (look.load_from_data(css.as_bytes()), gdk::Screen::default()) {
@@ -94,7 +99,7 @@ fn when(at: u64) -> String {
 /// What each drive is called, by its id.
 type Labels = HashMap<String, String>;
 
-fn draw_row(row: &Row, labels: &Labels) -> gtk::Box {
+fn draw_row(row: &Row, labels: &Labels, strip: &Strip) -> gtk::Box {
     let name = row.path.rsplit('/').next().unwrap_or(&row.path);
     let kind = gio::content_type_get_icon(&gio::content_type_guess(Some(name), None::<&[u8]>).0);
     let picture = gtk::Image::from_gicon(&kind, gtk::IconSize::LargeToolbar);
@@ -139,6 +144,20 @@ fn draw_row(row: &Row, labels: &Labels) -> gtk::Box {
     all.add(&picture);
     all.pack_start(&middle, true, true, 0);
     all.add(&sign);
+    if row.cancel {
+        let coming = matches!(row.is, Is::Downloading { .. });
+        let says = if coming { "Cancel download" } else { "Cancel upload" };
+        let x = gtk::Button::from_icon_name(Some("window-close-symbolic"), gtk::IconSize::Menu);
+        x.set_valign(gtk::Align::Center);
+        x.set_tooltip_text(Some(if coming { says } else { "Cancel upload. A copy is saved on this PC first." }));
+        if let Some(a) = x.accessible() {
+            a.set_name(&format!("{says}: {name}"));
+        }
+        x.style_context().add_class("cancel");
+        let (strip, file) = (strip.clone(), (row.drive.clone(), row.path.clone()));
+        x.connect_clicked(move |_| strip.ask(if coming { Ask::Downloads(vec![file.clone()]) } else { Ask::Upload(file.clone()) }));
+        all.add(&x);
+    }
     all
 }
 
@@ -182,9 +201,15 @@ pub fn build() -> gtk::Box {
     list.set_border_width(12);
     let scroll = gtk::ScrolledWindow::new(gtk::Adjustment::NONE, gtk::Adjustment::NONE);
     scroll.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
-    scroll.set_size_request(-1, LIST_HEIGHT);
     scroll.add(&list);
-    all.add(&scroll);
+    let folders = Folders::from_env();
+    let strip = Strip::new(ask::socket_in(Path::new(&folders.runtime)));
+    // The strip takes its room from the list, so the panel never changes size.
+    let middle = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    middle.set_size_request(-1, LIST_HEIGHT);
+    middle.add(strip.widget());
+    middle.pack_start(&scroll, true, true, 0);
+    all.add(&middle);
     all.add(&line());
 
     let open = gtk::Button::with_label("Open in SKDrive");
@@ -196,7 +221,6 @@ pub fn build() -> gtk::Box {
     open.grab_focus();
 
     let (tell, inbox) = mpsc::channel();
-    let folders = Folders::from_env();
     let units = Path::new(&folders.home).join(".config/systemd/user");
     let labels: Labels = discover(&units, &folders).unwrap_or_default().mounts.into_iter().map(|m| (m.id, m.label)).collect();
     let socket = socket_in(Path::new(&folders.runtime));
@@ -216,7 +240,7 @@ pub fn build() -> gtk::Box {
     });
     let mut picture = Picture::default();
     let mut last = picture.shown();
-    draw(&last, &labels, &top, &list);
+    draw(&last, &labels, &top, &list, &strip);
     glib::timeout_add_local(REDRAW, move || {
         for m in inbox.try_iter() {
             match m {
@@ -226,17 +250,19 @@ pub fn build() -> gtk::Box {
         }
         let now = picture.shown();
         if now != last {
-            draw(&now, &labels, &top, &list);
+            draw(&now, &labels, &top, &list, &strip);
+            strip.coming(&now.downloading);
             ended.set(now.ended);
             clear.set_visible(now.ended.is_some());
             last = now;
         }
+        strip.hear();
         glib::ControlFlow::Continue
     });
     all
 }
 
-fn draw(shown: &Shown, labels: &Labels, top: &gtk::Label, list: &gtk::Box) {
+fn draw(shown: &Shown, labels: &Labels, top: &gtk::Label, list: &gtk::Box, strip: &Strip) {
     top.set_text(&shown.top);
     let look = top.style_context();
     let (on, off) = if shown.tone == Tone::Warn { ("warn", "mute") } else { ("mute", "warn") };
@@ -245,7 +271,7 @@ fn draw(shown: &Shown, labels: &Labels, top: &gtk::Label, list: &gtk::Box) {
 
     list.foreach(|old| list.remove(old));
     for row in &shown.rows {
-        list.add(&draw_row(row, labels));
+        list.add(&draw_row(row, labels, strip));
     }
     if shown.rows.is_empty() && shown.tone == Tone::Quiet {
         let none = text("Uploads and downloads show here.", &["mute"]);

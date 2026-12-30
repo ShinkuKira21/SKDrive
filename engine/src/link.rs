@@ -30,7 +30,7 @@ use std::{
 };
 
 /// Raise this when a message changes in a way an older window would misread (rule 3).
-pub const VERSION: u32 = 5;
+pub const VERSION: u32 = 6;
 /// Rule 1.
 pub const SILENCE: Duration = Duration::from_secs(10);
 /// Rule 4: how many messages a window may be behind.
@@ -59,6 +59,8 @@ pub enum Message {
     Downloaded { files: Vec<Downloaded> },
     /// Sent after every scan. A drive in neither list is no longer watched.
     Checked { read: Vec<String>, unread: Vec<String> },
+    /// The person cancelled these downloads, so a window that is making one stops it. Never repeated.
+    StopDownloads { files: Vec<(String, String)> },
 }
 
 /// `$XDG_RUNTIME_DIR/skdrive/status.sock`
@@ -154,6 +156,10 @@ impl Server {
     /// Downloads that ended. Call it before `show`.
     pub fn show_downloaded(&self, files: Vec<Downloaded>) {
         lock(&self.shared).update("downloaded".into(), &Message::Downloaded { files });
+    }
+
+    pub fn stop_downloads(&self, files: Vec<(String, String)>) {
+        lock(&self.shared).send(&encode(&Message::StopDownloads { files }));
     }
 
     /// Call this after every scan, about every 3 seconds.
@@ -277,7 +283,7 @@ mod tests {
     use std::sync::mpsc::{channel, Receiver};
 
     fn files(n: usize, state: State) -> Scan {
-        (0..n).map(|i| (format!("Folder/File ü {i}"), Entry { size: 5, state, modified: String::new() })).collect()
+        (0..n).map(|i| (format!("Folder/File ü {i}"), Entry { size: 5, state, modified: String::new(), edit: false })).collect()
     }
     fn window(at: &Path) -> Receiver<Result<Message, Lost>> {
         let (to, from) = channel();
@@ -369,7 +375,7 @@ mod tests {
             ("{\"type\":\"hello\",\"version\":999}\n", Lost::OtherVersion),
             ("{\"type\":\"checked\",\"read\":[],\"unread\":[]}\n", Lost::Silent),
             ("nonsense\n", Lost::Silent),
-            ("{\"type\":\"hello\",\"version\":5}\n{\"type\":\"new\"}\n", Lost::Silent),
+            ("{\"type\":\"hello\",\"version\":6}\n{\"type\":\"new\"}\n", Lost::Silent),
         ] {
             let d = tempfile::tempdir().unwrap();
             let at = d.path().join("s");

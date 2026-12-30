@@ -117,6 +117,8 @@ Asked for by the maintainer on 26 December 2026, like OneDrive's on Windows. Unt
 - **Clear** empties the list of everything that has ended, Not confirmed included, here and in the window's Transfers. Files
   still moving, waiting or unknown stay. It changes only the list, never a file. It is there only when something can be
   cleared. Asked for by the maintainer on 27 December 2026.
+- A strip above the list counts the downloads and has **Cancel all**, and files that can be cancelled have an X. See
+  [Cancelling](design-cancel.md).
 - `skdrive-menu` draws it, so it runs only while it is open, and closes in the same ways as the menu. Another click on
   the icon closes it too. If it can't be shown, the click opens the window instead.
 - It follows GNOME's light or dark style.
@@ -161,5 +163,5 @@ The [file safety rules](../../philosophies/philosophy-file-safety.md), above all
 
 ---
 
-*Last updated: 27 December 2026. Author(s): ShinkuKira21.*
+*Last updated: 29 December 2026. Author(s): ShinkuKira21.*
 *This document is a design.*

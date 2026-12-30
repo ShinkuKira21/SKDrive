@@ -19,7 +19,7 @@ fn child_saves_forever() {
     let mut t = Tracker::default();
     for round in 0..u64::MAX {
         let scan: Scan = (0..3000)
-            .map(|i| (format!("folder/{round}/{i}"), Entry { size: i, state: State::Waiting, modified: String::new() }))
+            .map(|i| (format!("folder/{round}/{i}"), Entry { size: i, state: State::Waiting, modified: String::new(), edit: false }))
             .collect();
         t.update("p", &scan, Instant::now(), round);
         t.save(Path::new(&state)).unwrap();

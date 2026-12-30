@@ -1,7 +1,7 @@
 //! How the window asks the background program to change a storage choice: one JSON question and one
 //! answer over a private socket. Only the background program writes the choices, so two programs can
-//! never save over each other. The panel's Clear uses it too. The upload states use a different socket, which stays one-way.
-use crate::policy::Policy;
+//! never save over each other. The panel's Clear and its cancel buttons use it too. The upload states use a different socket, which stays one-way.
+use crate::{cancel::Program, policy::Policy};
 use serde::{Deserialize, Serialize};
 use std::{
     fs,
@@ -33,6 +33,12 @@ pub enum Question {
     Deleted { drive: String, path: String },
     /// Empty the list of uploads and downloads that ended, up to this time in seconds since 1970.
     ClearEnded { until: u64 },
+    /// Which programs are reading these files? Each is a drive and a path.
+    Readers { files: Vec<(String, String)> },
+    /// Stop these downloads by ending the programs the person agreed to.
+    StopReading { files: Vec<(String, String)>, programs: Vec<Program> },
+    /// Save a copy of a new upload on this PC, and take it off the drive. A notification says how it ended.
+    CancelUpload { drive: String, path: String },
     /// May the kept copy be opened, or has Google something newer?
     Open { drive: String, path: String },
 }
@@ -43,6 +49,8 @@ pub enum Answer {
     /// Saved. `before` puts things back as they were.
     Done { before: Vec<Item> },
     Open { kept: Option<PathBuf> },
+    /// The programs that have the files open now.
+    Readers { programs: Vec<Program> },
     Failed { why: String },
 }
 

@@ -82,7 +82,7 @@ mod tests {
         put("whole", 100_000);
         put("part", 5_000);
         put("edited", 100_000);
-        let file = |state| Entry { size: 100_000, state, modified: String::new() };
+        let file = |state| Entry { size: 100_000, state, modified: String::new(), edit: false };
         let files = Scan::from([("whole".into(), file(State::OnGoogle)), ("part".into(), file(State::OnGoogle)), ("edited".into(), file(State::Waiting))]);
         let down = Progress::Downloading { percent: Some(5), seconds_left: None };
         let live: Live = ["whole", "part", "edited"].map(|n| (n.to_string(), down.clone())).into();

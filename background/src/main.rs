@@ -1,14 +1,17 @@
 //! Runs in the background from sign-in. Watches the Google Drive mounts and shows uploads as
 //! notifications. That part only reads: it never changes a mount or a user's file.
+//! It stops downloads and takes back uploads when the panel asks, as docs/feats/upload-status/design-cancel.md says.
 //! It also keeps copies of files on this PC, as docs/feats/keep-choices/design-keep-choices.md says.
 //!
 //! The notifications are described in docs/feats/upload-status/design-notifications.md.
 mod batch;
+mod cancel;
 mod notify;
 mod tray;
 mod window;
 
 use batch::{Batch, Text};
+use cancel::Cancels;
 use notify::{Desktop, Event, Shown};
 use serde::{Deserialize, Serialize};
 use signal_hook::{consts::SIGTERM, iterator::Signals};
@@ -21,6 +24,7 @@ use skdrive_engine::{
     link::{socket_in, Server},
     mounts::{discover, is_connected, Folders, Found, Mount},
     progress,
+    tracker::Outcome,
 };
 use std::{
     collections::HashMap,
@@ -121,6 +125,7 @@ struct App {
     checker: Checker,
     downloads: Downloads,
     keeper: Arc<Keeper>,
+    cancels: Arc<Cancels>,
     log: Log,
 }
 
@@ -140,7 +145,9 @@ impl App {
         let mut seen = vec![];
         for m in &self.found.mounts {
             let polled = self.engine.poll(m);
-            if let Some(u) = self.log.note(&format!("can't check {}", m.id), polled) {
+            if let Some(mut u) = self.log.note(&format!("can't check {}", m.id), polled) {
+                // Seen gone before the news of it arrived.
+                u.finished.retain(|f| f.outcome == Outcome::OnGoogle || !self.cancels.is_leaving(&m.id, &f.path));
                 let saw = self.keeper.saw(m, &u.files, !u.finished.is_empty());
                 self.log.note("can't save the storage choices", saw);
                 self.unsaved |= self.saved.batch.update(&m.id, &u.files, &u.finished, Instant::now(), at);
@@ -172,6 +179,27 @@ impl App {
         self.downloads.clear(until);
         let cleared = self.engine.clear(until);
         self.log.note("can't clear the list", cleared);
+    }
+
+    fn taken_back(&mut self, drive: &str, path: &str, saved: io::Result<PathBuf>) {
+        let name = path.rsplit('/').next().unwrap_or(path);
+        let (title, body, icon) = match saved {
+            Ok(at) => {
+                let forgotten = self.engine.forget(drive, path);
+                self.log.note("can't forget a cancelled upload", forgotten);
+                self.saved.batch.forget(drive, path);
+                if self.saved.batch.is_empty() {
+                    self.close_progress();
+                    self.saved = Saved::default();
+                }
+                self.unsaved = true;
+                ("Upload cancelled", format!("{name} is not on Google. It was moved to {} on this PC.", at.display()), "dialog-information-symbolic")
+            }
+            Err(e) => ("Upload not cancelled", format!("{name} is still in the drive. {e}"), "dialog-warning-symbolic"),
+        };
+        self.cancels.over(drive, path);
+        let sent = self.desktop.announce(&Text { title: title.into(), body }, icon);
+        self.log.note("can't show a notification", sent);
     }
 
     /// Only while holding the lock, because it replaces a socket left by an earlier run.
@@ -291,6 +319,7 @@ fn run() -> Result<(), Box<dyn Error>> {
     let keeper = Arc::new(keeper);
     let saved_at = dir.join("batch.json");
     let (events, inbox) = mpsc::channel();
+    let cancels = Arc::new(Cancels::new(&folders, dir.clone(), events.clone()));
     // Stopped by systemd, for example when it is turned off in Settings.
     let (mut stops, stop) = (Signals::new([SIGTERM])?, events.clone());
     thread::spawn(move || stops.forever().for_each(|_| drop(stop.send(Event::Stop))));
@@ -307,6 +336,7 @@ fn run() -> Result<(), Box<dyn Error>> {
         checker: Checker::default(),
         downloads: Downloads::default(),
         keeper: keeper.clone(),
+        cancels: cancels.clone(),
         log: Log::default(),
     };
     app.open_link(&folders);
@@ -318,6 +348,7 @@ fn run() -> Result<(), Box<dyn Error>> {
                 Ok(()) => Answer::Done { before: vec![] },
                 Err(e) => Answer::Failed { why: e.to_string() },
             },
+            q @ (Question::Readers { .. } | Question::StopReading { .. } | Question::CancelUpload { .. }) => cancels.answer(q, &k),
             q => k.answer(q),
         });
         app.log.note("the window can't change storage choices", served);
@@ -359,6 +390,15 @@ fn run() -> Result<(), Box<dyn Error>> {
                 Event::Clear(until) => {
                     app.clear(until);
                     // Looks again now, which shows the emptier list.
+                    break;
+                }
+                Event::StopDownloads(files) => {
+                    if let Some(link) = &app.link {
+                        link.stop_downloads(files);
+                    }
+                }
+                Event::TakenBack { drive, path, saved } => {
+                    app.taken_back(&drive, &path, saved);
                     break;
                 }
                 Event::Kept(note) => {

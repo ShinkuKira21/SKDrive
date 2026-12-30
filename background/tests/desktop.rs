@@ -652,3 +652,95 @@ fn killed_at_any_moment_it_loses_no_version_and_catches_up() {
     until("every copy to be cleared", 30, || contents(&kept).is_empty().then_some(()));
     assert_eq!(contents(&google), there);
 }
+
+fn question(w: &World, q: Question) -> Answer {
+    let at = ask::socket_in(&w.dir.path().join("run"));
+    until("the program to answer", 10, || at.exists().then_some(()));
+    ask::ask(&at, &q).unwrap()
+}
+
+#[test]
+#[ignore = "needs rclone, FUSE and dbus-daemon"]
+fn a_download_ends_when_its_program_is_stopped() {
+    let mut w = World::with("4s", &["--bwlimit", "4M"]);
+    fs::write(w.dir.path().join("remote/big"), vec![1; 90_000_000]).unwrap();
+    fs::write(w.dir.path().join("remote/other"), vec![1; 90_000_000]).unwrap();
+    w.start();
+    let told = window(&w);
+    until("the file", 10, || w.file("other").exists().then_some(()));
+    let read = |name: &str| Stop(Command::new("cksum").arg(w.file(name)).stdout(Stdio::null()).spawn().unwrap());
+    let (mut big, mut other) = (read("big"), read("other"));
+    let files = vec![("t".to_string(), "big".to_string())];
+    let programs = until("its reader", 10, || match question(&w, Question::Readers { files: files.clone() }) {
+        Answer::Readers { programs } if !programs.is_empty() => Some(programs),
+        _ => None,
+    });
+    assert_eq!(programs.iter().map(|p| (p.pid as u32, p.name.as_str(), p.own)).collect::<Vec<_>>(), [(big.0.id(), "cksum", false)]);
+
+    // A window of SKDrive's is told instead of being stopped.
+    let own = skdrive_engine::cancel::Program { own: true, ..programs[0].clone() };
+    until("the window to connect", 10, || told.lock().unwrap().iter().any(|(_, m)| m.is_ok()).then_some(()));
+    question(&w, Question::StopReading { files: files.clone(), programs: vec![skdrive_engine::cancel::Program { pid: 1, ..own }] });
+    until("the window to be told", 5, || told.lock().unwrap().iter().any(|(_, m)| *m == Ok(Message::StopDownloads { files: files.clone() })).then_some(()));
+    assert!(big.0.try_wait().unwrap().is_none());
+
+    assert_eq!(question(&w, Question::StopReading { files, programs }), Answer::Readers { programs: vec![] });
+    until("the program to end", 5, || big.0.try_wait().unwrap());
+    assert!(other.0.try_wait().unwrap().is_none(), "another download was stopped too");
+}
+
+#[test]
+#[ignore = "needs rclone, FUSE and dbus-daemon"]
+fn a_new_upload_is_taken_back_and_an_edit_never_is() {
+    let mut w = World::new("60s");
+    let remote = w.dir.path().join("remote");
+    for f in ["edited", "replaced"] {
+        fs::write(remote.join(f), "Google's").unwrap();
+    }
+    w.start();
+    until("the files", 10, || w.file("replaced").exists().then_some(()));
+    let new: Vec<u8> = (0..3_000_000u32).map(|n| (n % 251) as u8).collect();
+    fs::create_dir(w.file("sub")).unwrap();
+    fs::write(w.file("sub/new.bin"), &new).unwrap();
+    fs::write(w.file("edited"), "mine").unwrap();
+    // Many apps save like this. The record then looks like a new file's.
+    fs::write(w.file("temp"), "mine").unwrap();
+    fs::rename(w.file("temp"), w.file("replaced")).unwrap();
+    fs::write(w.file("held"), "still open").unwrap();
+    until("all to be noticed", 15, || ["sub/new.bin", "edited", "replaced", "held"].iter().all(|f| w.noticed(f)).then_some(()));
+    let cancel = |path: &str| question(&w, Question::CancelUpload { drive: "t".into(), path: path.into() });
+    let refused = |a: Answer, why: &str| assert!(matches!(&a, Answer::Failed { why: w } if w.contains(why)), "{a:?}");
+
+    refused(cancel("edited"), "edit of a file already on Google");
+    let held = Stop(Command::new("sleep").arg("60").stdin(fs::File::open(w.file("held")).unwrap()).spawn().unwrap());
+    sleep(Duration::from_millis(200));
+    refused(cancel("held"), "still has it open");
+    drop(held);
+    assert_eq!(cancel("replaced"), Answer::Done { before: vec![] });
+    let Call::Notify { body, .. } = w.wait_for("Upload not cancelled", 20) else { unreachable!() };
+    assert!(body.contains("Google already has a file with this name"), "{body}");
+    for f in ["edited", "replaced"] {
+        assert_eq!(fs::read(remote.join(f)).unwrap(), b"Google's");
+        assert_eq!(fs::read(w.file(f)).unwrap(), b"mine");
+    }
+
+    let copies = w.dir.path().join("Downloads/Cancelled uploads");
+    fs::write(copies.join("new.bin"), "an earlier one").unwrap_or_else(|_| {
+        fs::create_dir_all(&copies).unwrap();
+        fs::write(copies.join("new.bin"), "an earlier one").unwrap();
+    });
+    assert_eq!(cancel("sub/new.bin"), Answer::Done { before: vec![] });
+    w.wait_for("Upload cancelled", 20);
+    assert!(fs::read(copies.join("new (1).bin")).unwrap() == new);
+    assert_eq!(fs::read(copies.join("new.bin")).unwrap(), b"an earlier one");
+    assert_eq!(fs::read_dir(&copies).unwrap().count(), 2, "an unfinished copy was left behind");
+    assert!(!w.file("sub/new.bin").exists() && !remote.join("sub/new.bin").exists());
+    // It isn't reported as an upload that went missing.
+    let told = window(&w);
+    let listed = until("the list", 10, || told.lock().unwrap().iter().find_map(|(_, m)| match m {
+        Ok(Message::Finished { files }) => Some(files.iter().map(|p| p.file.path.clone()).collect::<Vec<_>>()),
+        _ => None,
+    }));
+    assert!(!listed.contains(&"sub/new.bin".to_string()), "{listed:?}");
+    assert!(!w.noticed("sub/new.bin"));
+}

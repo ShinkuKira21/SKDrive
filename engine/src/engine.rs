@@ -73,6 +73,14 @@ impl Engine {
         Ok(())
     }
 
+    pub fn forget(&mut self, mount: &str, path: &str) -> io::Result<()> {
+        let mut next = self.tracker.clone();
+        next.forget(mount, path);
+        next.save(&self.state)?;
+        self.tracker = next;
+        Ok(())
+    }
+
     /// What finished lately, newest first, with each path once.
     pub fn history(&self) -> impl Iterator<Item = &Finished> {
         self.tracker.history()

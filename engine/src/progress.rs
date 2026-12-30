@@ -173,7 +173,7 @@ mod tests {
     use std::{os::unix::net::UnixListener, thread};
 
     fn files(state: State) -> Scan {
-        Scan::from([("f".to_string(), Entry { size: 60, state, modified: String::new() })])
+        Scan::from([("f".to_string(), Entry { size: 60, state, modified: String::new(), edit: false })])
     }
     fn show(state: State, queue: &str, stats: &str) -> Option<Progress> {
         let q = serde_json::from_str(&format!(r#"{{"queue":[{queue}]}}"#)).unwrap();
