@@ -25,7 +25,8 @@ must make sense to a reader who has no access to CJB.
 - Only docs are committed directly on `master`.
 - A lane that needs a doc changed puts that in a docs-only commit, so it can reach `master`
   before the code.
-- The maintainer decides every merge into `master` and every push.
+- The maintainer decides every merge into `master` and every push, except a
+  [survey answer](surveys/README.md#answering), which anyone who can push may add.
 
 ## Roles
 
@@ -51,12 +52,12 @@ Each feature's design says which of these it is:
 ## Writing docs
 
 - One topic per file. Update the existing doc before adding another.
-- Name files by kind: `design-<topic>.md`, `philosophy-<topic>.md`.
+- Name files by kind: `design-<topic>.md`, `philosophy-<topic>.md`, `survey-<topic>.md`.
 - Give every folder in `feats/` a `README.md` once it holds more than one document.
 - Keep what has been checked apart from what is only proposed.
 - End every doc with the two-line footer described in [AGENT.md](../AGENT.md).
 
 ---
 
-*Last updated: 25 December 2026. Author(s): ShinkuKira21.*
+*Last updated: 29 December 2026. Author(s): ShinkuKira21.*
 *This document is a record.*

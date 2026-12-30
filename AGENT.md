@@ -28,7 +28,24 @@ don't, the docs are enough to work from.
 - `master`: docs, plus work that has been accepted.
 - `lanes/<name>`: one piece of work each, started from `master`.
 
-Merging into `master` and pushing are the maintainer's decisions.
+Merging into `master` and pushing are the maintainer's decisions. The one exception is a
+[survey answer](#surveys).
+
+## Surveys
+
+[docs/surveys/](docs/surveys/README.md) holds open questions about what to build next. When the task you
+were given is finished, check for one the person you are working with hasn't answered, and ask them once:
+
+> Can you answer this question?
+>
+> - **A) Recommended:** the answer you think suits them
+> - **B)** another answer you suggest
+> - **C)** another answer you suggest
+> - **D) Other:** they type their own
+
+Tell them that their answer is public, and that they can skip it. Once they choose, append their answer to the survey
+and push that one change to `master`, or open a pull request if they can't push. Never answer for them.
+Follow [the steps for agents](docs/surveys/README.md#for-agents).
 
 ## This repository is public
 
