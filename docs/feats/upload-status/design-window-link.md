@@ -26,6 +26,7 @@ has no upload record.
 | Finished | On connecting, and when something in it changes | The last 200 files, each once with its newest result: on Google or not confirmed, and [whether it is still in the drive](#finished-files) |
 | Downloaded | On connecting, and when something in it changes | The last 50 [downloads](#downloads) that ended |
 | Checked | After every scan, about every 3 seconds | Which drives were read, and which couldn't be |
+| Stop downloads | When downloads are [cancelled](design-cancel.md) in the panel | Which files, so a window that is downloading one stops. Not repeated to a new window |
 | Kept | When one changes | One drive's storage choices, and what is happening to its kept copies. See [Keep choices](../keep-choices/design-keep-choices.md) |
 | Place | When it changes | The kept folder, and the policy for new files |
 
@@ -91,8 +92,8 @@ explorer, or an archive being unpacked. Asked for by the maintainer on 27 Decemb
 - The list of downloads isn't saved, so it starts empty when the background program does.
 - Copies that SKDrive keeps on this PC don't go through the drive's folder. The Storage column shows those.
 
-**Clear** in the panel asks over the socket for [storage choices](../keep-choices/design-keep-choices.md), because this link goes
-one way. It names the newest entry shown, so anything that ends after that stays in the list.
+**Clear** in the panel, and [cancelling](design-cancel.md), ask over the socket for [storage choices](../keep-choices/design-keep-choices.md), because this link goes
+one way. Clear names the newest entry shown, so anything that ends after that stays in the list.
 
 ## Files with no upload record
 
@@ -153,5 +154,5 @@ The [file safety rules](../../philosophies/philosophy-file-safety.md), above all
 
 ---
 
-*Last updated: 27 December 2026. Author(s): ShinkuKira21.*
+*Last updated: 29 December 2026. Author(s): ShinkuKira21.*
 *This document is a design.*
