@@ -26,6 +26,10 @@ pub enum Event {
     Open,
     /// The panel's Clear: empty the list of what ended up to this time.
     Clear(u64),
+    /// The panel cancelled these downloads. Each is a drive and a path.
+    StopDownloads(Vec<(String, String)>),
+    /// A cancelled upload is over. Without an error, the file is off the drive and a copy is there.
+    TakenBack { drive: String, path: String, saved: std::io::Result<std::path::PathBuf> },
     /// The service is being stopped.
     Stop,
     /// Something happened to a kept copy that a person should know.

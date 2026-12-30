@@ -6,6 +6,7 @@
 //! in another app, so they stay open. A window has the focus, and closes when it loses it.
 mod list;
 mod panel;
+mod strip;
 
 use gtk::{gdk, glib, prelude::*};
 

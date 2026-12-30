@@ -16,7 +16,7 @@ use skdrive_engine::{
     google, keep,
     link::{self, Lost, Message},
     mounts::{discover, is_connected, Folders, Mount, Problem},
-    policy::Policy,
+    policy::{is_in, Policy},
 };
 use std::{
     collections::{HashMap, HashSet},
@@ -472,6 +472,15 @@ async fn open_outside(app: AppHandle, drive: String, path: String, kind: Kind, c
     .await
 }
 
+/// Cancelled in the panel. What is being downloaded may be a folder with the file inside it.
+fn stop_downloads(state: &App, files: &[(String, String)]) {
+    for ((drive, path), stop) in lock(&state.opening).iter() {
+        if files.iter().any(|(d, p)| d == drive && is_in(p, path)) {
+            stop.store(true, Ordering::Relaxed);
+        }
+    }
+}
+
 /// Starts telling the page about uploads. The page calls this once it is listening.
 #[tauri::command]
 fn follow_uploads(app: AppHandle) {
@@ -482,6 +491,10 @@ fn follow_uploads(app: AppHandle) {
         let current = || state.page.load(Ordering::SeqCst) == page;
         while current() {
             let why = link::follow(&at, current, |message| {
+                if let Message::StopDownloads { files } = &message {
+                    stop_downloads(&state, files);
+                    return;
+                }
                 let checks = match message {
                     Message::Checked { .. } => state.checks.fetch_add(1, Ordering::SeqCst) + 1,
                     _ => state.checks.load(Ordering::SeqCst),

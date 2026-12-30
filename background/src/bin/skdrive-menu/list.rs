@@ -3,6 +3,7 @@
 //! Rule numbers refer to docs/feats/upload-status/design-window-link.md.
 use skdrive_engine::{
     buffer::{Scan, State},
+    cancel::Program,
     downloads::Downloaded,
     here::{Here, Past},
     link::{Live, Lost, Message},
@@ -40,6 +41,8 @@ pub struct Row {
     pub drive: String,
     pub path: String,
     pub is: Is,
+    /// It gets an X. An edit of a file already on Google doesn't.
+    pub cancel: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -57,6 +60,8 @@ pub struct Shown {
     pub more: usize,
     /// When the newest entry that Clear would take away ended. `None` when there is nothing to clear.
     pub ended: Option<u64>,
+    /// Every file coming from a drive, also those that didn't fit: its drive and path.
+    pub downloading: Vec<(String, String)>,
 }
 
 #[derive(Default)]
@@ -87,7 +92,7 @@ impl Picture {
                 self.drives.retain(|id, _| read.contains(id) || unread.contains(id));
                 self.unread = unread.into_iter().collect();
             }
-            Message::Hello { .. } | Message::Kept { .. } | Message::Place { .. } => {}
+            Message::Hello { .. } | Message::Kept { .. } | Message::Place { .. } | Message::StopDownloads { .. } => {}
         }
     }
 
@@ -106,11 +111,12 @@ impl Picture {
                     (_, Some(Progress::Retrying { tries })) => (&mut waiting, Is::Retrying(*tries)),
                     _ => (&mut waiting, Is::Waiting),
                 };
-                to.push(Row { drive: id.clone(), path: path.clone(), is });
+                let cancel = file.state == State::Waiting && !file.edit;
+                to.push(Row { drive: id.clone(), path: path.clone(), is, cancel });
             }
             for (path, p) in live {
                 if let Progress::Downloading { percent, seconds_left } = p {
-                    downloading.push(Row { drive: id.clone(), path: path.clone(), is: Is::Downloading { percent: *percent, seconds_left: *seconds_left } });
+                    downloading.push(Row { drive: id.clone(), path: path.clone(), is: Is::Downloading { percent: *percent, seconds_left: *seconds_left }, cancel: true });
                 }
             }
         }
@@ -126,16 +132,18 @@ impl Picture {
                 (Outcome::OnGoogle, Here::Gone) => Is::Gone,
                 (Outcome::OnGoogle, Here::Unchecked) => Is::NotChecked(f.at),
             },
+            cancel: false,
         }));
         let again = |d: &Downloaded| downloading.iter().any(|r| (&r.drive, &r.path) == (&d.mount, &d.path));
-        let downloaded = self.downloaded.iter().filter(|d| !again(d)).map(|d| (d.at, Row { drive: d.mount.clone(), path: d.path.clone(), is: Is::Downloaded(d.at) }));
+        let downloaded = self.downloaded.iter().filter(|d| !again(d)).map(|d| (d.at, Row { drive: d.mount.clone(), path: d.path.clone(), is: Is::Downloaded(d.at), cancel: false }));
         let mut ended: Vec<_> = finished.chain(downloaded).collect();
         ended.sort_by_key(|(at, _)| Reverse(*at));
         let newest = ended.first().map(|(at, _)| *at);
+        let coming = downloading.iter().map(|r| (r.drive.clone(), r.path.clone())).collect();
         let mut rows: Vec<Row> = uploading.into_iter().chain(finishing).chain(waiting).chain(downloading).chain(unknown).chain(ended.into_iter().map(|(_, row)| row)).collect();
         let more = rows.len().saturating_sub(MOST);
         rows.truncate(MOST);
-        Shown { top, tone, rows, more, ended: newest }
+        Shown { top, tone, rows, more, ended: newest, downloading: coming }
     }
 
     fn top(&self, count: usize, unknown: usize) -> (String, Tone) {
@@ -182,6 +190,20 @@ fn moving(what: &str, percent: Option<u8>, seconds_left: Option<u64>) -> String 
     seconds_left.map_or(done.clone(), |s| format!("{done}, {} left", time(s)))
 }
 
+/// What the strip asks before it stops these programs. `None` when nothing but SKDrive's own download would stop.
+pub fn question(programs: &[Program]) -> Option<String> {
+    let mut names: Vec<_> = programs.iter().filter(|p| !p.own).map(|p| p.name.as_str()).collect();
+    names.sort();
+    names.dedup();
+    let (last, others) = names.split_last()?;
+    let all = if others.is_empty() { last.to_string() } else { format!("{} and {last}", others.join(", ")) };
+    Some(match (&names[..], programs.len()) {
+        (["Files"], _) => "Stop Files? All its windows close, and anything else it is doing stops too.".into(),
+        (_, 1) => format!("Stop {all}? It closes, and anything else it is doing stops too."),
+        _ => format!("Stop {all}? They close, and anything else they are doing stops too."),
+    })
+}
+
 /// Where a file is: files in different folders often have the same name.
 pub fn place(drive: &str, path: &str) -> String {
     let folders = path.rsplit_once('/').map_or("", |(folders, _)| folders);
@@ -205,7 +227,7 @@ mod tests {
     use skdrive_engine::{buffer::Entry, tracker::Finished};
 
     fn files(drive: &str, of: &[(&str, State)]) -> Message {
-        let files = of.iter().map(|(p, s)| (p.to_string(), Entry { size: 5, state: *s, modified: String::new() })).collect();
+        let files = of.iter().map(|(p, s)| (p.to_string(), Entry { size: 5, state: *s, modified: String::new(), edit: false })).collect();
         Message::Files { drive: drive.into(), files }
     }
     fn checked(read: &[&str], unread: &[&str]) -> Message {
@@ -283,6 +305,30 @@ mod tests {
         assert_eq!((s.top.as_str(), s.ended), ("1 file not on Google yet", Some(9)));
         let said: Vec<_> = s.rows[1..3].iter().map(|r| words(&r.is, |at| at.to_string())).collect();
         assert_eq!(said, ["Downloading 40%, a few seconds left", "Downloaded, 9"]);
+    }
+
+    #[test]
+    fn only_downloads_and_new_uploads_can_be_cancelled() {
+        let mut p = Picture::default();
+        let entry = |state, edit| Entry { size: 5, state, modified: String::new(), edit };
+        let files = Scan::from([("new".into(), entry(State::Waiting, false)), ("edit".into(), entry(State::Waiting, true)), ("end".into(), entry(State::Finishing, false)), ("odd".into(), entry(State::Unknown, false))]);
+        p.apply(Message::Files { drive: "p".into(), files });
+        p.apply(Message::Progress { drive: "p".into(), files: Live::from([("down".into(), Progress::Downloading { percent: None, seconds_left: None })]) });
+        p.apply(Message::Finished { files: vec![done("old", Outcome::OnGoogle)] });
+        let s = p.shown();
+        assert_eq!(s.rows.iter().filter(|r| r.cancel).map(|r| r.path.as_str()).collect::<Vec<_>>(), ["new", "down"]);
+        assert_eq!(s.downloading, [("p".to_string(), "down".to_string())]);
+        p.lost(Lost::Silent);
+        assert_eq!(p.shown().downloading, []);
+    }
+
+    #[test]
+    fn a_program_is_named_before_it_is_stopped() {
+        let program = |name: &str, own| Program { pid: 1, started: 1, name: name.into(), own };
+        assert_eq!(question(&[program("SKDrive", true)]), None);
+        assert!(question(&[program("Files", false), program("SKDrive", true)]).unwrap().starts_with("Stop Files? All its windows"));
+        assert!(question(&[program("mpv", false)]).unwrap().starts_with("Stop mpv? It closes"));
+        assert!(question(&[program("mpv", false), program("vlc", false), program("Files", false), program("mpv", false)]).unwrap().starts_with("Stop Files, mpv and vlc? They close"));
     }
 
     #[test]

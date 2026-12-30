@@ -118,6 +118,13 @@ impl Batch {
         changed
     }
 
+    /// The person cancelled this upload.
+    pub fn forget(&mut self, mount: &str, path: &str) {
+        if let Some(f) = self.files.get_mut(mount) {
+            f.remove(path);
+        }
+    }
+
     /// The mount's service is gone, so nothing more will be heard about its files.
     pub fn forget_other_mounts(&mut self, known: impl Fn(&str) -> bool) -> bool {
         let mut changed = false;
@@ -233,7 +240,7 @@ mod tests {
     use skdrive_engine::buffer::Entry;
 
     fn scan(files: &[(&str, State, u64)]) -> Scan {
-        files.iter().map(|&(p, state, size)| (p.into(), Entry { size, state, modified: String::new() })).collect()
+        files.iter().map(|&(p, state, size)| (p.into(), Entry { size, state, modified: String::new(), edit: false })).collect()
     }
     fn done(path: &str, size: u64, outcome: Outcome) -> Finished {
         Finished { mount: "p".into(), path: path.into(), size, outcome, at: 0 }

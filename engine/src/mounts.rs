@@ -322,6 +322,12 @@ pub fn is_connected(path: &Path) -> bool {
     fs::read_to_string("/proc/self/mounts").is_ok_and(|m| connected_in(&m, path))
 }
 
+/// Is this place inside any folder that rclone mounts?
+pub fn is_cloud(path: &Path) -> bool {
+    // Without the list, nothing is certain.
+    fs::read_to_string("/proc/self/mounts").map_or(true, |m| path.ancestors().any(|p| connected_in(&m, p)))
+}
+
 fn connected_in(mounts: &str, path: &Path) -> bool {
     mounts.lines().any(|l| {
         let mut f = l.split(' ').skip(1);

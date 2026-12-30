@@ -113,6 +113,14 @@ impl Tracker {
         self.history.retain(|f| f.at > until);
     }
 
+    /// The person cancelled this upload, so there is nothing to report about it.
+    pub fn forget(&mut self, mount: &str, path: &str) {
+        if let Some(f) = self.followed.get_mut(mount) {
+            f.remove(path);
+        }
+        self.history.retain(|f| f.outcome != Outcome::Unconfirmed || (f.mount.as_str(), f.path.as_str()) != (mount, path));
+    }
+
     /// Compare a complete scan with the files being followed. Returns what has just finished, and
     /// whether anything that gets saved has changed.
     pub fn update(&mut self, mount: &str, scan: &Scan, now: Instant, at: u64) -> (Vec<Finished>, bool) {
@@ -182,7 +190,7 @@ mod tests {
     use State::{OnGoogle, Unknown, Waiting};
 
     fn map(v: &[(&str, State)]) -> Scan {
-        v.iter().map(|(p, s)| (p.to_string(), Entry { size: 5, state: *s, modified: String::new() })).collect()
+        v.iter().map(|(p, s)| (p.to_string(), Entry { size: 5, state: *s, modified: String::new(), edit: false })).collect()
     }
     /// Feeds scans of one file, `gap` apart, and returns (scan number, outcome) for each announcement.
     fn run(scans: &[Option<State>], gap: Duration) -> Vec<(usize, Outcome)> {

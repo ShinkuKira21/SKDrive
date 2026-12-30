@@ -35,6 +35,9 @@ pub struct Entry {
     pub size: u64,
     pub state: State,
     pub modified: String,
+    /// Waiting, and its record remembers an earlier version on Google. Without this it may still have one.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub edit: bool,
 }
 
 pub type Scan = BTreeMap<String, Entry>;
@@ -62,6 +65,7 @@ fn parse(json: &[u8]) -> Option<Entry> {
             (false, true) => State::Unknown,
         },
         modified: r.mod_time,
+        edit: r.dirty && !r.fingerprint.is_empty(),
     })
 }
 
@@ -176,7 +180,7 @@ pub fn scan(meta_root: &Path) -> io::Result<Scan> {
         });
     }
     for (name, _) in unreadable {
-        out.insert(name, Entry { size: 0, state: State::Unknown, modified: String::new() });
+        out.insert(name, Entry { size: 0, state: State::Unknown, modified: String::new(), edit: false });
     }
 
     // The drive holding the buffer may have been disconnected part-way through.

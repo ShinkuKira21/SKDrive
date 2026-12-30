@@ -404,6 +404,10 @@ impl Keeper {
         Ok(())
     }
 
+    pub fn mount(&self, id: &str) -> Option<Mount> {
+        lock(&self.mounts).iter().find(|m| m.id == id).cloned()
+    }
+
     pub fn answer(&self, question: Question) -> Answer {
         let done = |result: io::Result<Vec<Item>>| {
             self.ask_for_a_pass();
@@ -438,7 +442,9 @@ impl Keeper {
             Question::Renamed { drive, from, to } => done(self.renamed(&drive, &from, &to).map(|()| vec![])),
             Question::Deleted { drive, path } => done(self.deleted(&drive, &path).map(|()| vec![])),
             // The background program answers this one itself.
-            Question::ClearEnded { .. } => Answer::Failed { why: "the choices have no such list".into() },
+            Question::ClearEnded { .. } | Question::Readers { .. } | Question::StopReading { .. } | Question::CancelUpload { .. } => {
+                Answer::Failed { why: "this isn't about a storage choice".into() }
+            }
             Question::Open { drive, path } => Answer::Open { kept: self.for_opening(&drive, &path) },
         }
     }
