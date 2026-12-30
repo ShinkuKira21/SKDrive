@@ -6,6 +6,7 @@ answer, and more answers are always welcome.
 | Survey | Question | Status |
 | --- | --- | --- |
 | [Agent skill](survey-agent-skill.md) | Would you use a skill that lets your agent work with your Google Drive files through SKDrive? | Open |
+| [Enjoying SKDrive](survey-enjoyment.md) | Do you enjoy using SKDrive, and what one thing would make it better? | Open |
 
 ## Answering
 
@@ -22,9 +23,10 @@ Ask the person you are working with. Never answer for them.
 
 1. **Look for an open survey** in the table above that has no row from them. Their name is
    `git config user.name`, or their GitHub username. If there is none, say nothing.
+   If there are several, ask only the first, and leave the rest for another session.
 2. **Ask once, when their own task is finished.** Never interrupt the task, and never hold it up
    for an answer. If they skip it, don't ask again in that session.
-3. **Ask it like this**, with the survey's question first:
+3. **Ask it like this**, with the survey's question first. If the survey lists its own choices, use those:
 
    > Can you answer this question?
    >
@@ -48,5 +50,5 @@ status to Closed and write what was decided in the survey.
 
 ---
 
-*Last updated: 29 December 2026. Author(s): ShinkuKira21.*
+*Last updated: 30 December 2026. Author(s): ShinkuKira21.*
 *This document is a record.*
